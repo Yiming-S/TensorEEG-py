@@ -26,9 +26,10 @@ end-to-end:
    (E0 / G0 / G1 / G2 / A0), a six-metric covariance fidelity audit,
    and manifest-based replay for cross-language reproducibility.
 
-It is the Python reference implementation for Shen & Degras (2026),
-*Covariance Geometry as a Safety Constraint for Cross-Session BCI
-Augmentation: A Multi-Dataset Non-Inferiority and Fidelity Audit.*
+TensorEEG-py implements the covariance augmentation methods evaluated in
+Yiming Shen's [Covariance-Aware Augmentation for Cross-Session BCI: A Multi-Dataset Evaluation](https://doi.org/10.3390/sym18121952),
+published in *Symmetry* in 2026. The study's code archive contains the
+Python scripts used for the published experiments.
 
 ---
 
@@ -39,7 +40,7 @@ The R package is canonical; TensorEEG-py mirrors its full API so that:
 - **Python pipelines** (PyTorch / scikit-learn / pyriemann / MOABB) can
   consume the same simulation and audit primitives without an R-Python
   bridge,
-- the manuscript's `scripts/protocol/` driver and any user's R or
+- the study's `scripts/protocol/` driver and any user's R or
   Python audit can talk to each other through a shared
   `calibration_manifest.csv` schema,
 - a reviewer can byte-equivalently reproduce a synthetic stack from
@@ -225,8 +226,9 @@ python examples/manifest_replay.py     # cross-language reproducibility demo
 python examples/sim_eeg_demo.py        # SimEEG simulator + multirun session
 ```
 
-The first script reproduces the four-method audit from Shen & Degras
-(2026) on the bundled 8-anchor stack. The second reads the bundled
+The first script demonstrates four augmentation methods from
+[Shen (2026)](https://doi.org/10.3390/sym18121952) on the eight bundled
+anchors. The second reads the bundled
 manifest CSV and verifies byte-equivalent replay against direct seeded
 calls. The third runs the full simulation pipeline, optionally
 producing a matplotlib validation dashboard if matplotlib is
@@ -255,8 +257,8 @@ manifest replay for every non-A0 method.
 |---|---|
 | The covariance-audit pipeline in R | [TensorEEG R package](https://github.com/Yiming-S/TensorEEG) |
 | The same pipeline in Python | this package |
-| Python protocol driver that produces `calibration_manifest.csv` | `scripts/protocol/` of the manuscript repository |
-| The paper, with the multi-dataset audit results | [paper directory](https://github.com/Yiming-S/TensorEEG) |
+| Python protocol driver that produces `calibration_manifest.csv` | `scripts/protocol/` in the study's code archive |
+| Published multi-dataset evaluation | [Shen (2026), *Symmetry*, 18(12), 1952](https://doi.org/10.3390/sym18121952) |
 
 The two language ports keep their public function names aligned
 (`augment_cov_*`, `audit_covariance_fidelity`,
@@ -270,28 +272,39 @@ environment.
 
 ## Citation
 
+If you use TensorEEG-py in published work, please cite the
+[article](https://doi.org/10.3390/sym18121952) and the software version you used.
+
 ```bibtex
-@article{ShenDegras2026,
-  author = {Shen, Yiming and Degras, David},
-  title  = {Covariance Geometry as a Safety Constraint for
-            Cross-Session BCI Augmentation: A Multi-Dataset
-            Non-Inferiority and Fidelity Audit},
-  year   = {2026}
+@article{Shen2026Covariance,
+  author  = {Shen, Yiming},
+  title   = {Covariance-Aware Augmentation for Cross-Session {BCI}: A Multi-Dataset Evaluation},
+  journal = {Symmetry},
+  year    = {2026},
+  volume  = {18},
+  number  = {12},
+  pages   = {1952},
+  doi     = {10.3390/sym18121952},
+  url     = {https://doi.org/10.3390/sym18121952}
 }
 
-@software{ShenTensorEEG2026,
+@software{ShenTensorEEGpy2026,
   author  = {Shen, Yiming},
-  title   = {TensorEEG: A covariance-aware EEG simulation and
-             augmentation toolkit (R + Python)},
+  title   = {{TensorEEG-py}},
   version = {0.10.0},
   year    = {2026},
-  url     = {https://github.com/Yiming-S/TensorEEG}
+  url     = {https://github.com/Yiming-S/TensorEEG-py}
 }
 ```
 
 ---
 
 ## References
+
+Shen, Y. (2026). Covariance-Aware Augmentation for Cross-Session BCI: A Multi-Dataset Evaluation.
+*Symmetry, 18*(12), 1952. [https://doi.org/10.3390/sym18121952](https://doi.org/10.3390/sym18121952)
+
+### Background
 
 1. Harshman, R. A. (1972). *PARAFAC2: Mathematical and technical
    notes*. UCLA Working Papers in Phonetics.
