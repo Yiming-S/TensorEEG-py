@@ -35,16 +35,16 @@ and six measures show how the samples differ from the originals.
 Install
 -------
 
-Use Python 3.9 or later with Git installed. Install the current 0.10.1
-source from GitHub with NumPy and SciPy.
+Use Python 3.9 or later with Git installed. This command installs
+TensorEEG-py 0.10.1 from GitHub with NumPy and SciPy.
 
 .. code-block:: sh
 
-   python -m pip install git+https://github.com/Yiming-S/TensorEEG-py.git
+   python -m pip install git+https://github.com/Yiming-S/TensorEEG-py.git@v0.10.1
 
 The Python and R packages now share the same eight example matrices.
 Recompute results that rely on the earlier Python example data, simulated
-trials or calibrated E0 draws. See :doc:`cite` for the previous release.
+trials or calibrated E0 draws. See :doc:`cite` for the version DOI.
 
 Mix two trials from the same class
 ----------------------------------

@@ -41,8 +41,9 @@ html_use_index = False
 html_domain_indices = False
 html_show_sphinx = False
 pygments_style = "friendly"
+archive_url = "https://doi.org/10.5281/zenodo.25779854"
 html_context = {
-    "archive": "https://doi.org/10.5281/zenodo.25779241",
+    "archive": archive_url,
     "repository": "https://github.com/Yiming-S/TensorEEG-py",
     "structured_data": json.dumps({
         "@context": "https://schema.org",
@@ -54,7 +55,7 @@ html_context = {
         "programmingLanguage": "Python",
         "version": release,
         "license": "https://opensource.org/license/mit",
-        "sameAs": ["https://doi.org/10.5281/zenodo.25779241"],
+        "sameAs": [archive_url],
         "author": [
             {"@type": "Person", "name": "Yiming Shen", "sameAs": "https://orcid.org/0009-0004-6282-3755"},
         ],

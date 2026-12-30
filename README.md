@@ -10,7 +10,7 @@
 
 [![Python](https://img.shields.io/badge/python-%E2%89%A53.9-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25779241.svg)](https://doi.org/10.5281/zenodo.25779241)
+[![Zenodo DOI for v0.10.1](https://zenodo.org/badge/DOI/10.5281/zenodo.25779854.svg)](https://doi.org/10.5281/zenodo.25779854)
 [![Tests](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.10.1-orange)](pyproject.toml)
 [![R sibling](https://img.shields.io/badge/R-TensorEEG-yellow)](https://github.com/Yiming-S/TensorEEG)
@@ -85,8 +85,8 @@ record the package version, language, input matrices, parameters and seed.
 ## Installation
 
 ```bash
-# Install the current source from GitHub
-python -m pip install git+https://github.com/Yiming-S/TensorEEG-py.git
+# Install the archived release from GitHub
+python -m pip install git+https://github.com/Yiming-S/TensorEEG-py.git@v0.10.1
 
 # For development, install an editable checkout instead
 git clone https://github.com/Yiming-S/TensorEEG-py.git
@@ -281,15 +281,12 @@ environment.
 
 ## Citation
 
-For the current 0.10.1 source, cite the published article and record your
-Git commit. The following software citation applies to the archived 0.10.0 release.
+Cite the [article](https://doi.org/10.3390/sym18121952) for the methods and the
+Zenodo record for the software version you used.
 
-> Shen, Y. (2026). *TensorEEG-py* (v0.10.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25779242](https://doi.org/10.5281/zenodo.25779242)
+> Shen, Y. (2026). *TensorEEG-py* (v0.10.1) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25779854](https://doi.org/10.5281/zenodo.25779854)
 
-[All versions on Zenodo](https://doi.org/10.5281/zenodo.25779241) · [GitHub release](https://github.com/Yiming-S/TensorEEG-py/releases/tag/v0.10.0)
-
-If you use TensorEEG-py in published work, please cite the
-[article](https://doi.org/10.3390/sym18121952) and the software version you used.
+[All versions on Zenodo](https://doi.org/10.5281/zenodo.25779241) · [GitHub release](https://github.com/Yiming-S/TensorEEG-py/releases/tag/v0.10.1)
 
 ```bibtex
 @article{Shen2026Covariance,
@@ -307,11 +304,11 @@ If you use TensorEEG-py in published work, please cite the
 @software{ShenTensorEEGpy2026,
   author    = {Shen, Yiming},
   title     = {{TensorEEG-py}},
-  version   = {0.10.0},
+  version   = {0.10.1},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25779242},
-  url       = {https://doi.org/10.5281/zenodo.25779242}
+  doi       = {10.5281/zenodo.25779854},
+  url       = {https://doi.org/10.5281/zenodo.25779854}
 }
 ```
 
