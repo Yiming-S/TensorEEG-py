@@ -30,22 +30,19 @@ def main() -> None:
 
     # 1. Replay every method code on the same source covariances.
     print("\nReplay sizes:")
+    replays = {}
     for method in ("R0", "E0", "G0", "G1", "G2"):
         group = [r for r in manifest if r["method_code"] == method]
-        res = te.replay_from_manifest(group, anchors, labels,
-                                       ratio_per_anchor=3,
-                                       g0_sigma=0.15, g1_sigma=0.15,
-                                       g2_beta_alpha=1.0)
-        print(f"  {method}: {res['cov'].shape}")
+        replays[method] = te.replay_from_manifest(group, anchors, labels)
+        print(f"  {method}: {replays[method]['cov'].shape}")
 
-    # 2. Byte-equivalence check against a direct seeded G2 call.
-    g2_group = [r for r in manifest if r["method_code"] == "G2"]
-    g2_seed = g2_group[0]["method_seed"]
-    replayed = te.replay_from_manifest(g2_group, anchors, labels,
-                                        ratio_per_anchor=3,
-                                        g2_beta_alpha=1.0)
-    direct = te.augment_g2(anchors, labels, n_aug=3, beta_alpha=1.0,
-                            seed=g2_seed)
+    # 2. Compare with a direct seeded G2 call on the same ordered anchors.
+    g2 = next(r for r in manifest if r["method_code"] == "G2")
+    replayed = replays["G2"]
+    direct = te.augment_g2(
+        anchors, labels, n_aug=g2["n_synthetic_per_anchor"],
+        beta_alpha=1.0, seed=g2["method_seed"],
+    )
     max_diff = float(np.max(np.abs(replayed["cov"] - direct["cov"])))
     print(f"\nG2 manifest replay vs direct seeded call: "
           f"max |diff| = {max_diff:.2e}")
@@ -55,12 +52,8 @@ def main() -> None:
     print("\nFidelity audit (LE / AI / anchor distance):")
     print(f"  {'method':<5}{'LE':>10}{'AI':>10}{'anchor':>10}")
     for method in ("E0", "G0", "G1", "G2"):
-        group = [r for r in manifest if r["method_code"] == method]
-        res = te.replay_from_manifest(group, anchors, labels,
-                                       ratio_per_anchor=3,
-                                       g0_sigma=0.15, g1_sigma=0.15,
-                                       g2_beta_alpha=1.0)
-        aud = te.audit_covariance_fidelity(anchors, res["cov"], res["anchor"])
+        res = replays[method]
+        aud = te.audit_covariance_fidelity(res["anchors_used"], res["cov"], res["anchor"])
         print(
             f"  {method:<5}"
             f"{aud['log_euclidean_to_reference']:>10.4f}"

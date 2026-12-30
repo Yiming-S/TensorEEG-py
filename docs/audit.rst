@@ -61,9 +61,30 @@ Interpret the six measures
   value for the mean synthetic matrix by that for the reference. A ratio
   of 1 means those values agree.
 
-To measure fidelity within a class, restrict the synthetic stack and
-its anchor indices to that class and pass its reference matrix as
-``reference=``. Keep the original anchor stack so the indices stay valid.
+Compare within each class
+-------------------------
+
+Use each class's original mean as its reference. Keep the full anchor
+stack so the indices stay valid. This example gives both classes equal
+weight when averaging the two distances.
+
+.. example::
+
+   import numpy as np
+   import tensoreeg as te
+
+   x = te.data.load_example_anchors()
+   y = te.data.load_example_labels()
+   aug = te.augment_g2(x, y, n_aug=3, seed=1004)
+   distances = []
+   for label in np.unique(y):
+       keep = aug["labels"] == label
+       report = te.audit_covariance_fidelity(
+           x, aug["cov"][keep], aug["anchor"][keep],
+           reference=x[y == label].mean(axis=0),
+       )
+       distances.append(report["normalized"]["log_euclidean"])
+   print(f"Class average: {np.mean(distances):.4f}")
 
 A smaller distance indicates closer agreement with the chosen reference.
 Assess decoding accuracy separately on held-out trials.

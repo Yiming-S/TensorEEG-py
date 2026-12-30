@@ -4,8 +4,9 @@
 Cite TensorEEG-py
 =================
 
-Cite the article for the methods and the archived software version for
-the implementation.
+Cite the article for the methods. For version 0.10.1 from GitHub,
+record the commit you used. The Zenodo entry below identifies the
+previous 0.10.0 release.
 
 Article
 -------

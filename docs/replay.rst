@@ -22,18 +22,16 @@ Verify a seeded call
    rows = te.read_calibration_manifest(te.data.example_manifest_path())
    group = [row for row in rows if row["method_code"] == "G2"]
 
-   for row in group:
-       assert np.all(y[row["real_trial_ids"]] == row["class_label"])
    ratio = group[0]["n_synthetic_per_anchor"]
    seed = group[0]["method_seed"]
-   replay = te.replay_from_manifest(group, x, y, ratio_per_anchor=ratio)
+   replay = te.replay_from_manifest(group, x, y)
    direct = te.augment_g2(x, y, n_aug=ratio, seed=seed)
 
    np.testing.assert_array_equal(replay["cov"], direct["cov"])
    print("Identical matrices:", len(replay["cov"]))
 
-The example checks the source labels explicitly. Replay groups anchors
-by the class recorded in each manifest row. Here the original stack
+Replay checks the source labels and groups anchors by the class recorded
+in each manifest row. Here the original stack
 already follows that order. For a different trial order, use
 ``replay["anchors_used"]`` and the corresponding labels for the direct call.
 
@@ -41,15 +39,25 @@ Use another manifest
 --------------------
 
 Filter to a single dataset, subject, budget, resample and method.
-Check the recorded seed and ratio across the rows. Pass the original
-augmentation settings, including the perturbation scale or mixup
-parameter, to :func:`~tensoreeg.replay_from_manifest`.
-R0 represents the original data alone and returns an empty synthetic stack.
-:doc:`A0 <align>` requires the target covariances.
+Include one row for each expected class. Replay checks that each row has
+``status="ok"`` and that rows agree on both seeds and the ratio. Trial
+indices must be distinct and fill the recorded class budget.
+
+By default :func:`~tensoreeg.replay_from_manifest` reads the number of
+samples per anchor from ``n_synthetic_per_anchor``. A positive
+``ratio_per_anchor`` overrides that count for a new run. Supply the
+original perturbation scale or mixup parameter. R0 always returns an
+empty synthetic stack. :doc:`A0 <align>` requires the target covariances.
+
+The example verifies the package implementation. The study's E0 script
+also used the companion G0 row's seed for the reference distance.
+This package uses the E0 seed for the whole call.
 
 Compare with R
 --------------
 
-The two packages use different random number generators. To compare
-audit results, pass the same anchor and synthetic matrices to both.
+Python keeps the entire 64-bit method seed. R preserves the original
+digits and uses the remainder modulo 2 to the power of 31 for its
+random number generator. To compare audit results, pass the same
+anchor and synthetic matrices to both packages.
 Convert Python's zero-based anchor indices to one-based indices in R.

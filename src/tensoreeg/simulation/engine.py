@@ -10,7 +10,7 @@ from .._utils import calc_ac_power
 from .physics import generate_geometry_mixing
 from .manifold import generate_drift_rotations
 from .sources import setup_var2_system, sim_source_var2, sim_source_task
-from .artifacts import sim_artifacts
+from .artifacts import sim_artifacts, _check_artifact_fs
 
 __all__ = ["sim_eeg_master"]
 
@@ -46,17 +46,21 @@ def sim_eeg_master(
     - Class 1: 1.5x task amplitude, 0.8x background amplitude (ERD-like).
     - Class 0: baseline 1.0x / 1.0x.
 
+    Each trial is calibrated with class 0 gains before applying its label.
+    With the same random draws, the two classes have identical artifacts.
+    Class 1 raises the task-to-background SNR by about 5.46 dB.
+
     Parameters
     ----------
     n_trials, n_time, n_channels, n_sources : int
         Tensor shape.
     fs : float
-        Sampling rate in Hz.
+        Sampling rate in Hz, greater than 40 for the EMG filter.
     snr_neural_db, snr_artifact_db : float
-        Target SNRs in dB. ``snr_neural_db`` is task vs. background;
-        ``snr_artifact_db`` is total neural vs. fast artifacts.
+        Class 0 task-to-background and neural-to-fast-artifact SNRs in dB.
+        The second ratio applies to trials with fast artifacts.
     drift_power_ratio : float
-        Drift AC power as a fraction of neural AC power.
+        Drift AC power as a fraction of class 0 neural AC power.
     target_freqs : sequence of float, optional
         Per-source peak frequencies in Hz. Length must equal
         ``n_sources``. ``None`` -> uniform random in 8-20 Hz (or
@@ -74,9 +78,17 @@ def sim_eeg_master(
     dict with keys
         ``data``     : (n_time, n_channels, n_trials) ndarray,
         ``geometry`` : dict from :func:`generate_geometry_mixing`,
-        ``audit``    : list of dicts (per-trial realised SNR),
+        ``audit``    : list of dicts with per-trial component powers and SNRs,
         ``labels``   : (n_trials,) int ndarray,
-        ``params``   : dict with ``fs``, ``target_freqs``, ``seed``.
+        ``params``   : sampling rate, frequencies, seed and baseline settings.
+
+    Notes
+    -----
+    The audit reports AC powers after applying the gains to each component:
+    ``Task_Power``, ``Background_Power``, ``Neural_Power``, ``Fast_Artifact_Power``
+    and ``Drift_Power``. ``Realized_SNR_Neural`` and ``Realized_SNR_Artifact``
+    give the task-to-background and neural-to-fast-artifact ratios in dB.
+    Undefined ratios are NaN.
     """
     for name, val in (
         ("n_trials", n_trials),
@@ -84,10 +96,9 @@ def sim_eeg_master(
         ("n_channels", n_channels),
         ("n_sources", n_sources),
     ):
-        if val < 1:
+        if not np.isfinite(val) or val < 1 or val != int(val):
             raise ValueError(f"{name} must be a positive integer.")
-    if not (np.isfinite(fs) and fs > 0):
-        raise ValueError("fs must be a single positive finite number.")
+    _check_artifact_fs(fs)
     if not np.isfinite(snr_neural_db):
         raise ValueError("snr_neural_db must be a single finite number.")
     if not np.isfinite(snr_artifact_db):
@@ -123,11 +134,12 @@ def sim_eeg_master(
     if class_labels is None:
         labels_arr = np.tile([0, 1], (n_trials // 2) + 1)[:n_trials].astype(int)
     else:
-        labels_arr = np.asarray(class_labels, dtype=int)
+        labels_arr = np.asarray(class_labels)
         if labels_arr.shape != (n_trials,):
             raise ValueError("class_labels must have length n_trials.")
         if not np.all(np.isin(labels_arr, [0, 1])):
             raise ValueError("class_labels must only contain 0 and 1.")
+        labels_arr = labels_arr.astype(int)
 
     geo = generate_geometry_mixing(n_channels, n_sources, rng=rng)
     A_base = geo["A_base"]
@@ -145,52 +157,55 @@ def sim_eeg_master(
         if verbose and ((k + 1) % 10 == 0 or k == n_trials - 1):
             print(f"  trial {k + 1}/{n_trials}")
         A_k = A_base @ rotations[k]
-        cls = int(labels_arr[k])
-        task_amp = 1.5 if cls == 1 else 1.0
-        bg_amp = 0.8 if cls == 1 else 1.0
-
         tau = float(rng.normal(0.0, 20.0))
         gamma = float(rng.lognormal(0.0, 0.1))
-        S_task = sim_source_task(n_time, n_sources, fs, tau_ms=tau, gamma=gamma) * task_amp
-        S_bg = sim_source_var2(n_time, n_sources, var_system, rng=rng) * bg_amp
+        S_task = sim_source_task(n_time, n_sources, fs, tau_ms=tau, gamma=gamma)
+        S_bg = sim_source_var2(n_time, n_sources, var_system, rng=rng)
 
-        X_task_pure = S_task @ A_k.T
-        X_bg_pure = S_bg @ A_k.T
+        # Calibrating after the class gains would cancel background attenuation.
+        X_task = S_task @ A_k.T
+        X_bg = S_bg @ A_k.T
+        P_task = calc_ac_power(X_task, fs)
+        P_bg = calc_ac_power(X_bg, fs)
+        g_bg = np.sqrt(P_task / P_bg) * 10 ** (-snr_neural_db / 20.0) if P_bg > 0 else 0.0
+        X_bg = g_bg * X_bg
+        X_neural = X_task + X_bg
+        P_ref = calc_ac_power(X_neural, fs)
 
-        P_task = calc_ac_power(X_task_pure, fs)
-        P_bg = calc_ac_power(X_bg_pure, fs)
-        if P_bg > 1e-9:
-            g_bg = float(np.sqrt(P_task / (P_bg * 10 ** (snr_neural_db / 10.0))))
-        else:
-            g_bg = 0.0
-        X_neural = X_task_pure + g_bg * X_bg_pure
-        P_neural = calc_ac_power(X_neural, fs)
-
-        N_fast, N_drift_raw = sim_artifacts(n_time, n_channels, fs, coords, rng=rng)
+        N_fast, N_drift = sim_artifacts(n_time, n_channels, fs, coords, rng=rng)
         P_fast = calc_ac_power(N_fast, fs)
-        if P_fast > 1e-9:
-            g_art = float(np.sqrt(P_neural / (P_fast * 10 ** (snr_artifact_db / 10.0))))
-        else:
-            g_art = 0.0
-        P_drift_ac = calc_ac_power(N_drift_raw, fs)
-        if P_drift_ac > 1e-9:
-            g_drift = float(np.sqrt((P_neural * drift_power_ratio) / P_drift_ac))
-        else:
-            g_drift = 0.0
+        P_drift = calc_ac_power(N_drift, fs)
+        g_art = np.sqrt(P_ref / P_fast) * 10 ** (-snr_artifact_db / 20.0) if P_fast > 0 else 0.0
+        g_drift = np.sqrt(P_ref * drift_power_ratio / P_drift) if P_drift > 0 else 0.0
 
-        X_final = X_neural + g_art * N_fast + g_drift * N_drift_raw
-        X_final = np.where(np.isnan(X_final), 0.0, X_final)
+        cls = int(labels_arr[k])
+        P_bg *= g_bg**2
+        P_neural = P_ref
+        if cls == 1:
+            X_neural = 1.5 * X_task + 0.8 * X_bg
+            P_task *= 1.5**2
+            P_bg *= 0.8**2
+            P_neural = calc_ac_power(X_neural, fs)
+        X_final = X_neural + g_art * N_fast + g_drift * N_drift
+        if not np.isfinite(X_final).all():
+            raise ValueError("Non-finite EEG after SNR calibration.")
         X_tensor[:, :, k] = X_final
 
-        snr_denom = (g_bg ** 2) * P_bg
-        if P_task > 1e-12 and snr_denom > 1e-12:
-            realised_snr = float(10.0 * np.log10(P_task / snr_denom))
-        else:
-            realised_snr = float("nan")
+        P_fast *= g_art**2
         audit.append({
             "trial": k + 1,
             "class": cls,
-            "Realized_SNR_Neural": realised_snr,
+            "Realized_SNR_Neural": (
+                float(10 * np.log10(P_task / P_bg)) if P_task > 0 and P_bg > 0 else float("nan")
+            ),
+            "Task_Power": float(P_task),
+            "Background_Power": float(P_bg),
+            "Neural_Power": P_neural,
+            "Fast_Artifact_Power": float(P_fast),
+            "Drift_Power": float(g_drift**2 * P_drift),
+            "Realized_SNR_Artifact": (
+                float(10 * np.log10(P_neural / P_fast)) if P_neural > 0 and P_fast > 0 else float("nan")
+            ),
         })
 
     return {
@@ -202,5 +217,8 @@ def sim_eeg_master(
             "fs": float(fs),
             "target_freqs": target_freqs_arr,
             "seed": seed,
+            "snr_neural_db": float(snr_neural_db),
+            "snr_artifact_db": float(snr_artifact_db),
+            "drift_power_ratio": float(drift_power_ratio),
         },
     }

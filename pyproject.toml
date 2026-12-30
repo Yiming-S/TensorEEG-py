@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensoreeg"
-version = "0.10.0"
+version = "0.10.1"
 description = "Physics-constrained EEG simulation and covariance-aware augmentation audit (Python port of TensorEEG R)"
 readme = "README.md"
 requires-python = ">=3.9"

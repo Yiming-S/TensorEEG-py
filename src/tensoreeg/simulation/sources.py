@@ -42,7 +42,7 @@ def setup_var2_system(
     if target.shape != (n_sources,):
         raise ValueError("target_freqs must be a vector of length n_sources.")
     nyq = fs / 2.0
-    if np.any(target <= 0) or np.any(target >= nyq):
+    if not np.all(np.isfinite(target)) or np.any(target <= 0) or np.any(target >= nyq):
         raise ValueError(f"target_freqs values must be in (0, fs/2 = {nyq:.3f}).")
     if rng is None:
         rng = np.random.default_rng()
@@ -62,9 +62,8 @@ def setup_var2_system(
 
     is_stable = False
     gamma = 1.0
-    Phi1_curr = Phi1.copy()
     while (not is_stable) and (gamma > 0.01):
-        Phi1_curr = np.diag(np.diag(Phi1)) + gamma * couplings_base
+        Phi1_curr = Phi1 + gamma * couplings_base
         top = np.hstack([Phi1_curr, Phi2])
         bot = np.hstack([np.eye(n_sources), np.zeros((n_sources, n_sources))])
         comp = np.vstack([top, bot])
@@ -74,8 +73,6 @@ def setup_var2_system(
             Phi1 = Phi1_curr
         else:
             gamma *= 0.9
-    if not is_stable:
-        Phi1 = np.diag(np.diag(Phi1))
 
     return {"Phi1": Phi1, "Phi2": Phi2}
 

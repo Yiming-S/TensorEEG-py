@@ -9,20 +9,15 @@ The ``scripts/protocol/`` driver in the code archive for Shen (2026)
 - the augmentation ratio,
 - a ``target_session_ids_used`` flag for the leakage audit.
 
-The two functions in this module are the R analogues' Python siblings:
-
-- :func:`read_calibration_manifest` parses the CSV without requiring
-  pandas (uses the stdlib ``csv`` module).
-- :func:`replay_from_manifest` rebuilds the synthetic stack for a single
-  cell using the recorded seed and the supplied source covariances. The
-  output is byte-equivalent to a direct seeded call to the underlying
-  augmentation routine inside Python; cross-language byte equivalence
-  is not guaranteed (see ``augmentation/_common.py:make_rng``).
+:func:`read_calibration_manifest` parses the CSV with the standard library.
+:func:`replay_from_manifest` reproduces a direct Python call with the same
+ordered inputs, settings and seed. R uses a different random number generator.
 """
 
 from __future__ import annotations
 
 import csv
+import json
 import os
 import re
 from typing import Dict, List, Optional, Sequence, Union
@@ -57,29 +52,33 @@ MANIFEST_COLUMNS: List[str] = [
 ]
 
 
-_INT_LIST_RE = re.compile(r"-?\d+")
+_INTEGER_FIELDS = (
+    "subject", "budget_per_class", "resample_id", "class_label",
+    "n_real_trials", "real_seed", "method_seed", "n_synthetic_per_anchor",
+)
 
 
 def _parse_int_list(s: str) -> List[int]:
-    """Parse a JSON-like integer list ``"[1, 2, 3]"`` to ``[1, 2, 3]``.
-
-    Empty / blank input maps to an empty list. We avoid a JSON dependency
-    so the package stays numpy + scipy only, but accept any whitespace
-    or bracket variation that the Python or R writers might produce.
-    """
-    if s is None:
-        return []
-    text = str(s).strip()
-    if not text:
-        return []
-    return [int(m.group(0)) for m in _INT_LIST_RE.finditer(text)]
-
-
-def _coerce_int(s: str, name: str) -> int:
     try:
-        return int(float(s))
+        ids = json.loads(s)
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"manifest column {name!r} value {s!r} is not an integer.") from exc
+        raise ValueError("real_trial_ids must be a JSON list of integers.") from exc
+    if not isinstance(ids, list) or any(type(i) is not int for i in ids):
+        raise ValueError("real_trial_ids must be a JSON list of integers.")
+    return ids
+
+
+def _coerce_int(value, name: str) -> int:
+    # Protocol seeds can span all 64 bits. Never pass their digits through float.
+    if isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:\.0+)?", value.strip()):
+        return int(value.split(".")[0])
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        if name in ("real_seed", "method_seed") and abs(value) >= 2**53:
+            raise ValueError(f"{name} above 2^53 - 1 requires integer or decimal text input.")
+        return int(value)
+    raise ValueError(f"manifest column {name!r} value {value!r} is not an integer.")
 
 
 def read_calibration_manifest(path: Union[str, os.PathLike]) -> List[Dict]:
@@ -87,10 +86,9 @@ def read_calibration_manifest(path: Union[str, os.PathLike]) -> List[Dict]:
 
     Each returned dict has the keys in :data:`MANIFEST_COLUMNS`, with
     ``real_trial_ids`` parsed into a Python list of ints and integer
-    columns coerced to ``int``. ``method_code`` and ``status`` are kept
-    as strings; ``target_session_ids_used`` is kept as the original
-    string (``"True"`` / ``"False"``) to remain faithful to what the
-    Python driver writes.
+    columns parsed directly as ``int`` to preserve 64-bit seeds. The
+    reader keeps ``method_code``, ``status`` and ``target_session_ids_used``
+    as strings.
     """
     path = os.fspath(path)
     if not os.path.exists(path):
@@ -106,26 +104,10 @@ def read_calibration_manifest(path: Union[str, os.PathLike]) -> List[Dict]:
                 f"manifest is missing required columns: {', '.join(missing)}"
             )
         for raw in reader:
-            row: Dict = {
-                "dataset": str(raw["dataset"]),
-                "subject": _coerce_int(raw["subject"], "subject"),
-                "budget_per_class": _coerce_int(
-                    raw["budget_per_class"], "budget_per_class"
-                ),
-                "resample_id": _coerce_int(raw["resample_id"], "resample_id"),
-                "method_code": str(raw["method_code"]),
-                "class_label": _coerce_int(raw["class_label"], "class_label"),
-                "n_real_trials": _coerce_int(raw["n_real_trials"], "n_real_trials"),
-                "real_trial_ids": _parse_int_list(raw["real_trial_ids"]),
-                "real_seed": _coerce_int(raw["real_seed"], "real_seed"),
-                "method_seed": _coerce_int(raw["method_seed"], "method_seed"),
-                "n_synthetic_per_anchor": _coerce_int(
-                    raw["n_synthetic_per_anchor"], "n_synthetic_per_anchor"
-                ),
-                "target_session_ids_used": str(raw["target_session_ids_used"]),
-                "status": str(raw["status"]),
-                "notes": str(raw["notes"]),
-            }
+            row: Dict = {name: raw[name] for name in MANIFEST_COLUMNS}
+            for name in _INTEGER_FIELDS:
+                row[name] = _coerce_int(raw[name], name)
+            row["real_trial_ids"] = _parse_int_list(raw["real_trial_ids"])
             rows.append(row)
     return rows
 
@@ -160,7 +142,7 @@ def replay_from_manifest(
     manifest_group: List[Dict],
     source_cov_list: CovStack,
     source_labels: Sequence,
-    ratio_per_anchor: int = 3,
+    ratio_per_anchor: Optional[int] = None,
     g0_sigma: float = 0.15,
     g1_sigma: float = 0.15,
     g2_beta_alpha: float = 1.0,
@@ -172,14 +154,16 @@ def replay_from_manifest(
     manifest_group : list of dict
         Rows for a single cell (typically one row per class label).
         Filter using :func:`read_calibration_manifest` plus a list
-        comprehension or :func:`_filter_group`.
+        comprehension.
     source_cov_list : list of (p, p) ndarray, or (n_src, p, p) ndarray
         Source-session SPD covariances, indexed by trial id (Python uses
         0-based indexing, which matches the manifest convention).
     source_labels : sequence
         Labels for the source covariances (length ``n_src``).
-    ratio_per_anchor : int, default 3
-        Augmentation ratio used in the original run.
+    ratio_per_anchor : int, optional
+        Use the recorded ``n_synthetic_per_anchor`` by default. A positive
+        integer overrides that ratio for a new run. R0 always returns
+        zero synthetic samples.
     g0_sigma, g1_sigma : float, default 0.15
         Tangent perturbation scales for G0 / G1 / E0.
     g2_beta_alpha : float, default 1.0
@@ -190,57 +174,95 @@ def replay_from_manifest(
     result : dict
         Same shape as the underlying augmentation routine, plus an
         ``anchors_used`` field listing the actual anchor covariances
-        consumed by this cell.
+        consumed by this cell. ``params["method_seed"]`` preserves the
+        full integer seed recorded in the manifest.
 
     Raises
     ------
     ValueError
-        If the group does not contain exactly one row per class, or if
-        ``real_trial_ids`` reference indices outside the source range,
-        or if ``method_code`` is not one of the supported codes.
+        If rows differ in seeds or ratio, contain a failed status, duplicate
+        a class or trial, or disagree with the trial counts, class budget,
+        source labels or supported method codes.
     NotImplementedError
         For ``method_code == "A0"`` (transductive; cannot be replayed
         from seed alone).
     """
     if not manifest_group:
         raise ValueError("manifest_group must be a non-empty list of row dicts.")
+    required = {"dataset", "method_code", "status", "real_trial_ids", *_INTEGER_FIELDS}
+    rows = []
+    for row in manifest_group:
+        missing = required.difference(row)
+        if missing:
+            raise ValueError(f"manifest is missing required columns: {', '.join(sorted(missing))}")
+        # Validate caller-edited rows without mutating the original manifest.
+        parsed = dict(row)
+        for key in _INTEGER_FIELDS:
+            parsed[key] = _coerce_int(row[key], key)
+        rows.append(parsed)
     cells = {
         (r["dataset"], r["subject"], r["budget_per_class"],
          r["resample_id"], r["method_code"])
-        for r in manifest_group
+        for r in rows
     }
-    if len(cells) != 1:
+    dataset = rows[0]["dataset"]
+    if len(cells) != 1 or not isinstance(dataset, str) or not dataset.strip():
         raise ValueError(
             "manifest_group must contain exactly one "
             "(dataset, subject, budget, resample, method) cell."
         )
-    method = manifest_group[0]["method_code"]
-    method_seed = int(manifest_group[0]["method_seed"])
+    method = rows[0]["method_code"]
+    if method == "A0":
+        raise NotImplementedError(
+            "A0 (Riemannian alignment) is transductive. Use "
+            "augment_cov_alignment_riemannian() with the unlabeled target covariances."
+        )
+    if method not in ("R0", "E0", "G0", "G1", "G2"):
+        raise ValueError(f"unknown method_code in manifest_group: {method}")
+    if any(r["status"] != "ok" for r in rows):
+        raise ValueError("manifest status must be 'ok' for every row.")
+    for key in ("real_seed", "method_seed", "n_synthetic_per_anchor"):
+        if rows[0][key] < 0 or any(r[key] != rows[0][key] for r in rows):
+            raise ValueError(f"{key} must be non-negative and identical across rows.")
+    method_seed = rows[0]["method_seed"]
+    recorded_ratio = rows[0]["n_synthetic_per_anchor"]
+    if (method == "R0") != (recorded_ratio == 0):
+        raise ValueError("n_synthetic_per_anchor must be zero for R0 and positive for augmentation.")
+    if ratio_per_anchor is None:
+        ratio_per_anchor = recorded_ratio
+    elif method != "R0":
+        ratio_per_anchor = _coerce_int(ratio_per_anchor, "ratio_per_anchor")
+        if ratio_per_anchor < 1:
+            raise ValueError("ratio_per_anchor must be a positive integer.")
 
     source = coerce_cov_stack(source_cov_list, "source_cov_list")
     n_src = source.shape[0]
-    coerce_labels(source_labels, n_src, required=True)
-
-    # Assemble anchors from real_trial_ids in sorted-class order.
-    classes = sorted({r["class_label"] for r in manifest_group})
+    labels = coerce_labels(source_labels, n_src, required=True)
+    if len({r["class_label"] for r in rows}) != len(rows):
+        raise ValueError("manifest cell must contain exactly one row per class.")
     anchor_indices: List[int] = []
     anchor_labels: List[int] = []
-    for cls in classes:
-        rows = [r for r in manifest_group if r["class_label"] == cls]
-        if len(rows) != 1:
-            raise ValueError(
-                f"manifest cell has {len(rows)} rows for class {cls}; expected 1."
-            )
-        ids = list(rows[0]["real_trial_ids"])
-        for tid in ids:
-            if not (0 <= tid < n_src):
+    for row in sorted(rows, key=lambda r: r["class_label"]):
+        ids = row["real_trial_ids"]
+        if not isinstance(ids, (list, tuple, np.ndarray)) or np.ndim(ids) != 1:
+            raise ValueError("real_trial_ids must be a sequence of integers.")
+        if (len(ids) == 0 or len(ids) != row["n_real_trials"]
+                or len(ids) != row["budget_per_class"]):
+            raise ValueError("real_trial_ids count must match n_real_trials and budget_per_class.")
+        for value in ids:
+            tid = _coerce_int(value, "real_trial_ids")
+            if not 0 <= tid < n_src:
                 raise ValueError(
                     f"manifest real_trial_ids reference index {tid} "
                     f"outside source range [0, {n_src})."
                 )
-        anchor_indices.extend(ids)
-        anchor_labels.extend([int(cls)] * len(ids))
-
+            anchor_indices.append(tid)
+            anchor_labels.append(row["class_label"])
+    if len(set(anchor_indices)) != len(anchor_indices):
+        raise ValueError("manifest real_trial_ids must be distinct.")
+    if any(_coerce_int(labels[i], "source_labels") != cls
+           for i, cls in zip(anchor_indices, anchor_labels)):
+        raise ValueError("source_labels do not match class_label for the recorded real_trial_ids.")
     anchors = source[anchor_indices]
     anchor_labels_arr = np.asarray(anchor_labels, dtype=np.int64)
 
@@ -285,15 +307,6 @@ def replay_from_manifest(
             beta_alpha=g2_beta_alpha,
             seed=method_seed,
         )
-    elif method == "A0":
-        raise NotImplementedError(
-            "A0 (Riemannian alignment) is transductive and cannot be "
-            "replayed from manifest seeds alone. Use "
-            "augment_cov_alignment_riemannian() with the unlabeled target "
-            "covariance stack instead."
-        )
-    else:
-        raise ValueError(f"unknown method_code in manifest_group: {method}")
-
+    res["params"]["method_seed"] = method_seed
     res["anchors_used"] = anchors
     return res

@@ -35,7 +35,7 @@ def augment_cov_empirical_tangent(
 
     where :math:`S_c` is the sample covariance of the same-class
     half-vectorised log-anchors and :math:`\\lambda` is ``shrinkage``.
-    Synthetic samples are drawn from
+    The covariance is factored once per class. Synthetic samples are drawn from
     :math:`\\mathcal{N}(\\mathbf{0}, \\hat\\Sigma_c)` and added to the
     anchor's tangent vector at scale ``sigma``.
 
@@ -63,6 +63,8 @@ def augment_cov_empirical_tangent(
         raise ValueError("shrinkage must lie in [0, 1].")
     n_aug = int(n_aug)
     labels_arr = coerce_labels(labels, n_anchor, required=True)
+    if any(label is None or label != label for label in labels_arr):
+        raise ValueError("labels must not contain missing values.")
     rng = make_rng(seed)
 
     rows, cols = np.triu_indices(p)
@@ -82,20 +84,25 @@ def augment_cov_empirical_tangent(
     z_anchors = np.stack([_vech_log(anchors[i]) for i in range(n_anchor)])
 
     classes = np.unique(labels_arr)
-    cov_per_class = {}
+    factors = {}
     for cls in classes:
         mask = labels_arr == cls
         z_cls = z_anchors[mask]
         if z_cls.shape[0] < 2:
-            cov_per_class[cls] = np.eye(d_dim)
+            factors[cls] = np.eye(d_dim)
             continue
-        sample_cov = np.cov(z_cls, rowvar=False, ddof=1)
+        sample_cov = np.atleast_2d(np.cov(z_cls, rowvar=False, ddof=1))
         target = np.diag(np.diag(sample_cov))
-        cov_per_class[cls] = (
+        sigma_c = (
             (1.0 - shrinkage) * sample_cov
             + shrinkage * target
             + 1e-10 * np.eye(d_dim)
         )
+        try:
+            factors[cls] = cholesky(sigma_c, lower=False)
+        except np.linalg.LinAlgError:
+            vals, vecs = eigh(sigma_c)
+            factors[cls] = np.sqrt(np.maximum(vals, 0.0))[:, None] * vecs.T
 
     total = n_anchor * n_aug
     out_cov = np.empty((total, p, p), dtype=float)
@@ -106,21 +113,10 @@ def augment_cov_empirical_tangent(
     pos = 0
     for i in range(n_anchor):
         cls = labels_arr[i]
-        Sigma_c = cov_per_class[cls]
-        try:
-            chol_c = cholesky(Sigma_c, lower=False)
-            use_chol = True
-        except np.linalg.LinAlgError:
-            chol_c = None
-            ev_vals, ev_vecs = eigh(Sigma_c)
-            ev_vals = np.maximum(ev_vals, 0.0)
-            use_chol = False
+        factor_c = factors[cls]
         z_i = z_anchors[i]
         for r in range(n_aug):
-            if use_chol:
-                eps = rng.standard_normal(d_dim) @ chol_c
-            else:
-                eps = (rng.standard_normal(d_dim) * np.sqrt(ev_vals)) @ ev_vecs.T
+            eps = rng.standard_normal(d_dim) @ factor_c
             z_aug = z_i + sigma * eps
             out_cov[pos] = spd.spd_expm(_unvech(z_aug))
             anchor_idx[pos] = i

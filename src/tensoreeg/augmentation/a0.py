@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Optional, Sequence
 
 import numpy as np
@@ -13,42 +14,60 @@ from ._common import CovStack, coerce_cov_stack, coerce_labels
 __all__ = ["augment_cov_alignment_riemannian"]
 
 
-def _riemann_mean(
-    cov_stack: np.ndarray, max_iter: int = 30, tol: float = 1e-6
-) -> np.ndarray:
-    """Affine-invariant Riemannian (Frechet) mean of an SPD stack.
+def _riemann_mean(cov_stack: np.ndarray, max_iter: int, tol: float, side: str):
+    """Return the roots and residual of the same affine-invariant mean iterate."""
+    def evaluate(mean):
+        vals, vecs = eigh(0.5 * (mean + mean.T))
+        if np.any(vals <= 0):
+            raise ValueError("The covariance mean must be positive definite.")
+        root = np.sqrt(vals)
+        sqrt_m = (vecs * root) @ vecs.T
+        inv_sqrt = (vecs / root) @ vecs.T
+        tangent = np.zeros_like(mean)
+        for matrix in cov_stack:
+            tangent += spd.spd_logm(inv_sqrt @ matrix @ inv_sqrt)
+        tangent /= len(cov_stack)
+        return sqrt_m, inv_sqrt, tangent, float(np.linalg.norm(tangent))
 
-    Iterative Karcher-flow on the SPD manifold; the initial guess is the
-    arithmetic mean and we iterate the tangent-space mean update until
-    the tangent-space residual norm falls below ``tol`` or ``max_iter``
-    is reached.
-    """
-    if cov_stack.ndim != 3:
-        raise ValueError("cov_stack must be a (n, p, p) array.")
-    n, p, _ = cov_stack.shape
-    M = np.mean(cov_stack, axis=0)
-    M = 0.5 * (M + M.T)
-    for _ in range(max_iter):
-        vals, vecs = eigh(0.5 * (M + M.T))
-        vals = np.maximum(vals, 1e-12)
-        inv_sqrt = (vecs * (vals ** -0.5)) @ vecs.T
-        sqrt_M = (vecs * (vals ** 0.5)) @ vecs.T
-        tangent = np.zeros((p, p))
-        for k in range(n):
-            W = inv_sqrt @ cov_stack[k] @ inv_sqrt
-            tangent += spd.spd_logm(W)
-        tangent /= n
-        if np.linalg.norm(tangent) < tol:
-            break
-        update = sqrt_M @ spd.spd_expm(tangent) @ sqrt_M
-        M = 0.5 * (update + update.T)
-    return M
+    sqrt_m, inv_sqrt, tangent, residual = evaluate(cov_stack.mean(axis=0))
+    iterations = 0
+    step = 1.0
+    while iterations < max_iter and residual > tol:
+        # Shorten a step if it loses positive definiteness or fails to
+        # decrease the residual sufficiently. Reuse accepted step sizes.
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                update = sqrt_m @ spd.spd_expm(step * tangent) @ sqrt_m
+                candidate = evaluate(update)
+        except (ValueError, np.linalg.LinAlgError, FloatingPointError):
+            candidate = None
+        if (candidate is None or not np.isfinite(candidate[3])
+                or candidate[3] > max(tol, residual * (1 - 0.2 * step))):
+            step /= 2
+            if step < 2**-20:
+                break
+            continue
+        sqrt_m, inv_sqrt, tangent, residual = candidate
+        iterations += 1
+
+    converged = bool(residual <= tol)
+    if not converged:
+        warnings.warn(
+            f"A0 {side} mean did not converge after {iterations} updates "
+            f"(residual {residual:.6g}, tol {tol:.6g}).",
+            RuntimeWarning, stacklevel=3,
+        )
+    return sqrt_m, inv_sqrt, {
+        "iterations": iterations, "residual": residual, "converged": converged,
+    }
 
 
 def augment_cov_alignment_riemannian(
     source_cov_list: CovStack,
     target_cov_list: CovStack,
     labels: Optional[Sequence] = None,
+    max_iter: int = 100,
+    tol: float = 1e-6,
 ) -> dict:
     r"""Riemannian alignment of source covariances toward a target manifold (A0).
 
@@ -75,6 +94,19 @@ def augment_cov_alignment_riemannian(
         is used.
     labels : sequence, optional
         Anchor labels passed through to the result for downstream code.
+    max_iter : int, default 100
+        Maximum number of accepted updates per mean.
+    tol : float, default 1e-6
+        Convergence threshold for the Frobenius norm of the mean log
+        matrix after whitening by the current mean.
+
+    Returns
+    -------
+    dict
+        Aligned ``cov``, ``labels``, ``params`` and ``diagnostic``. The ``source``
+        and ``target`` diagnostics each give ``iterations`` (accepted updates),
+        the final ``residual`` and a ``converged`` flag. If a mean misses the
+        tolerance, the function warns and uses the last accepted estimate.
     """
     source = coerce_cov_stack(source_cov_list, "source_cov_list")
     target = coerce_cov_stack(target_cov_list, "target_cov_list")
@@ -85,17 +117,15 @@ def augment_cov_alignment_riemannian(
         )
     labels_arr = coerce_labels(labels, n_src)
 
-    M_S = _riemann_mean(source)
-    M_T = _riemann_mean(target)
+    if not n_src or not len(target) or not p:
+        raise ValueError("Both stacks must contain non-empty SPD matrices.")
+    if not (np.isscalar(max_iter) and float(max_iter).is_integer() and max_iter >= 1):
+        raise ValueError("max_iter must be a positive integer.")
+    if not (np.isscalar(tol) and np.isfinite(tol) and tol > 0):
+        raise ValueError("tol must be a positive finite number.")
 
-    vals_s, vecs_s = eigh(M_S)
-    vals_s = np.maximum(vals_s, 1e-12)
-    src_inv_sqrt = (vecs_s * (vals_s ** -0.5)) @ vecs_s.T
-
-    vals_t, vecs_t = eigh(M_T)
-    vals_t = np.maximum(vals_t, 1e-12)
-    tgt_sqrt = (vecs_t * (vals_t ** 0.5)) @ vecs_t.T
-
+    _, src_inv_sqrt, source_info = _riemann_mean(source, max_iter, tol, "source")
+    tgt_sqrt, _, target_info = _riemann_mean(target, max_iter, tol, "target")
     W = tgt_sqrt @ src_inv_sqrt
 
     aligned = np.empty_like(source)
@@ -106,5 +136,7 @@ def augment_cov_alignment_riemannian(
     return {
         "cov": aligned,
         "labels": labels_arr,
-        "params": {"uses_target": "unlabeled_covariance_only"},
+        "params": {"uses_target": "unlabeled_covariance_only",
+                   "max_iter": int(max_iter), "tol": float(tol)},
+        "diagnostic": {"source": source_info, "target": target_info},
     }

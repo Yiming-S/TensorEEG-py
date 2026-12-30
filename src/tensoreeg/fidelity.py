@@ -50,7 +50,10 @@ def cov_logeuclidean_distance(C1: np.ndarray, C2: np.ndarray) -> float:
 def cov_affine_invariant_distance(
     C1: np.ndarray, C2: np.ndarray, eigenvalue_floor: float = 1e-12
 ) -> float:
-    """Affine-invariant Riemannian distance (Pennec et al., 2006)."""
+    """Affine-invariant Riemannian distance (Pennec et al., 2006).
+
+    The floor is a fraction of each matrix's largest eigenvalue.
+    """
     return spd.affine_invariant_distance(C1, C2, eigenvalue_floor=eigenvalue_floor)
 
 
@@ -65,8 +68,10 @@ def cov_eigenvalue_correlation(C1: np.ndarray, C2: np.ndarray) -> float:
         raise ValueError("C1 and C2 must have the same shape.")
     v1 = np.sort(eigh(A1, eigvals_only=True))[::-1]
     v2 = np.sort(eigh(A2, eigvals_only=True))[::-1]
-    if v1.std() == 0 or v2.std() == 0:
+    if np.ptp(v1) == 0 or np.ptp(v2) == 0:
         return float("nan")
+    v1 /= np.max(np.abs(v1))
+    v2 /= np.max(np.abs(v2))
     return float(np.corrcoef(v1, v2)[0, 1])
 
 
@@ -76,7 +81,10 @@ def cov_trace_ratio(C_aug: np.ndarray, C_real: np.ndarray) -> float:
     A_real = np.asarray(C_real, dtype=float)
     if A_aug.shape != A_real.shape:
         raise ValueError("C_aug and C_real must have the same shape.")
-    return float(np.trace(A_aug) / max(np.trace(A_real), 1e-12))
+    tr = np.trace(A_real)
+    if not np.isfinite(tr) or tr <= 0:
+        raise ValueError("C_real must have a positive finite trace.")
+    return float(np.trace(A_aug) / tr)
 
 
 def cov_condition_ratio(C_aug: np.ndarray, C_real: np.ndarray) -> float:
@@ -87,9 +95,9 @@ def cov_condition_ratio(C_aug: np.ndarray, C_real: np.ndarray) -> float:
         raise ValueError("C_aug and C_real must have the same shape.")
     e_aug = eigh(A_aug, eigvals_only=True)
     e_real = eigh(A_real, eigvals_only=True)
-    k_aug = float(np.max(e_aug) / max(np.min(e_aug), 1e-12))
-    k_real = float(np.max(e_real) / max(np.min(e_real), 1e-12))
-    return k_aug / max(k_real, 1e-12)
+    if e_aug[0] <= 0 or e_real[0] <= 0:
+        raise ValueError("Covariance matrices must be positive definite.")
+    return float((e_aug[-1] / e_aug[0]) / (e_real[-1] / e_real[0]))
 
 
 def cov_anchor_perturbation_distance(
@@ -98,7 +106,12 @@ def cov_anchor_perturbation_distance(
     """Mean log-Euclidean distance from each synthetic to its anchor."""
     anchors_arr = coerce_cov_stack(anchors, "anchors")
     synth_arr = coerce_cov_stack(synthetic, "synthetic")
-    anchor_idx_arr = np.asarray(anchor_idx, dtype=np.int64)
+    indices = np.asarray(anchor_idx)
+    if (indices.ndim != 1 or indices.dtype.kind not in "iuf"
+            or not np.all(np.isfinite(indices)) or np.any(indices != np.trunc(indices))
+            or np.any(indices < 0) or np.any(indices >= len(anchors_arr))):
+        raise ValueError("anchor_idx must contain valid zero-based integer indices into anchors.")
+    anchor_idx_arr = indices.astype(np.int64)
     if synth_arr.shape[0] != anchor_idx_arr.size:
         raise ValueError("anchor_idx must have length equal to len(synthetic).")
     if synth_arr.shape[0] == 0:
@@ -134,9 +147,9 @@ def audit_covariance_fidelity(
     anchor_idx : sequence of int
         Length ``n_syn``. Maps each synthetic to its anchor.
     reference : (p, p) ndarray, optional
-        Per-class reference for the LE / AI / spectrum / trace / condition
-        metrics. Defaults to the symmetrised arithmetic mean of
-        ``anchors``.
+        The default is the arithmetic mean of all supplied anchors.
+        For a class-specific audit, supply that class's reference and
+        restrict the synthetic samples and their anchor indices to the class.
     """
     anchors_arr = coerce_cov_stack(anchors, "anchors")
     synth_arr = coerce_cov_stack(synthetic, "synthetic")

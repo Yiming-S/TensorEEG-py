@@ -32,18 +32,31 @@ def _angle_path_fbm(
     hurst: float,
     sigma_eps: float,
     rng: np.random.Generator,
-    kernel_size: int = 64,
 ) -> np.ndarray:
-    """Fractional Brownian motion angle path (Mandelbrot-Van Ness kernel)."""
-    if n_trials == 1:
-        return np.zeros(1, dtype=float)
-    j = np.arange(kernel_size, dtype=float)
-    kernel = (j + 1.0) ** (hurst - 0.5) - j ** (hurst - 0.5)
-    white = rng.normal(scale=sigma_eps, size=n_trials + kernel_size)
-    # One-sided convolution matching R's stats::filter(..., sides = 1).
-    fgn = np.convolve(white, kernel, mode="full")[: white.size]
-    fgn = fgn[kernel_size : kernel_size + n_trials]
-    return np.cumsum(fgn)
+    """Draw fractional Gaussian increments by circulant embedding."""
+    n = n_trials - 1
+    if n == 0 or sigma_eps == 0:
+        return np.zeros(n_trials, dtype=float)
+    if hurst == 0.5 or n == 1:
+        return np.r_[0.0, np.cumsum(rng.normal(scale=sigma_eps, size=n))]
+
+    # Half the second difference of k**(2H) gives the lag covariance.
+    # Handle lag 1 separately and avoid subtracting large powers at higher lags.
+    alpha = 2.0 * hurst
+    k = np.arange(2, n + 1, dtype=float)
+    rho = np.empty(n + 1)
+    rho[0] = 1.0
+    rho[1] = np.expm1((alpha - 1) * np.log(2.0))
+    rho[2:] = 0.5 * k**alpha * (
+        np.expm1(alpha * np.log1p(1 / k)) + np.expm1(alpha * np.log1p(-1 / k))
+    )
+
+    eigenvalues = np.fft.rfft(np.r_[rho, rho[-2:0:-1]]).real
+    if eigenvalues.min() < -1e-10 * eigenvalues.max():
+        raise ValueError("Fractional Gaussian noise covariance is not positive semidefinite.")
+    white = rng.normal(scale=sigma_eps, size=2 * n)
+    scaled = np.fft.rfft(white) * np.sqrt(np.maximum(eigenvalues, 0.0))
+    return np.r_[0.0, np.cumsum(np.fft.irfft(scaled)[:n])]
 
 
 def generate_drift_rotations(
@@ -76,10 +89,12 @@ def generate_drift_rotations(
     alpha_ou : float, default 0.95
         AR(1) coefficient. Used only when ``process == "ou"``.
     sigma_eps : float, default 0.05
-        Standard deviation of the angle innovations.
+        Standard deviation of OU innovations or single-step fBm increments.
     process : {"ou", "fbm"}, default "ou"
         ``"ou"`` uses a mean-reverting angle process. ``"fbm"`` selects
-        the fractional Brownian motion model. For the separate controlled
+        fractional Brownian motion starting at zero. Circulant embedding
+        generates fractional Gaussian increments, which are independent
+        at ``hurst=0.5``. For the separate controlled
         rotation experiment, see Shen (2026), https://doi.org/10.3390/sym18121952.
     hurst : float in (0, 1), default 0.85
         Hurst index for the fBm path. Ignored when ``process="ou"``.

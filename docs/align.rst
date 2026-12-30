@@ -23,7 +23,11 @@ the average sum of channel variances before and after alignment.
 
    source = te.data.load_example_anchors()
    target = 4.0 * source
-   aligned = te.augment_a0(source, target)["cov"]
+   result = te.augment_a0(source, target)
+   for side, info in result["diagnostic"].items():
+       print(side, info["iterations"], info["converged"])
+       assert info["residual"] <= result["params"]["tol"]
+   aligned = result["cov"]
 
    def total_variance(stack):
        return np.trace(stack.mean(axis=0))
@@ -32,6 +36,10 @@ the average sum of channel variances before and after alignment.
        ratio = total_variance(stack) / total_variance(target)
        print(f"{name} / target: {ratio:.3f}")
    assert aligned.shape == source.shape
+
+A0 reduces the update size if the residual stops decreasing.
+Inspect the source and target diagnostics before using the aligned matrices.
+The function warns if either mean misses the requested tolerance.
 
 The trace ratio checks this change of scale. In a real recording, many
 different covariance matrices can have the same trace. To compare

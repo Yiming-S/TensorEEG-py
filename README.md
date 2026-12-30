@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25779241.svg)](https://doi.org/10.5281/zenodo.25779241)
 [![Tests](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.10.0-orange)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.10.1-orange)](pyproject.toml)
 [![R sibling](https://img.shields.io/badge/R-TensorEEG-yellow)](https://github.com/Yiming-S/TensorEEG)
 
 [Documentation](https://yiming-s.github.io/TensorEEG-py/) · [Function reference](https://yiming-s.github.io/TensorEEG-py/api.html) · [Tutorials](https://yiming-s.github.io/TensorEEG-py/audit.html) · [R package](https://yiming-s.github.io/TensorEEG/)
@@ -55,7 +55,20 @@ and synthetic matrices and adjust the index base for each language.
 
 ---
 
-## What's in 0.10.0
+## Changes in 0.10.1
+
+Recompute simulations and E0 samples when moving from 0.10.0. The simulator
+now preserves the class-specific task and background amplitudes. E0 returns
+the samples it calibrated. A0 reports convergence for each session, and G1
+reuses one factorization per class. Covariance distances and ratios now
+handle small physical units. Replay checks the trial labels, counts, seeds
+and status before generating samples.
+
+Both packages now ship the same eight example matrices. The Python examples
+use the R reference data from this version onward. To reproduce a run,
+record the package version, language, input matrices, parameters and seed.
+
+## Features
 
 | Module | Functions | What they do |
 |---|---|---|
@@ -72,8 +85,8 @@ and synthetic matrices and adjust the index base for each language.
 ## Installation
 
 ```bash
-# Install the archived release
-python -m pip install https://github.com/Yiming-S/TensorEEG-py/archive/refs/tags/v0.10.0.zip
+# Install the current source from GitHub
+python -m pip install git+https://github.com/Yiming-S/TensorEEG-py.git
 
 # For development, install an editable checkout instead
 git clone https://github.com/Yiming-S/TensorEEG-py.git
@@ -112,7 +125,7 @@ def le(a):
 
 print({name: round(le(a), 4) for name, a in
        [("E0", aug_e0), ("G0", aug_g0), ("G1", aug_g1), ("G2", aug_g2)]})
-# {'E0': 0.6014, 'G0': 0.5927, 'G1': 0.5763, 'G2': 0.4717}
+# {'E0': 0.6199, 'G0': 0.6162, 'G1': 0.6027, 'G2': 0.4993}
 ```
 
 Lower values indicate smaller distances to the mean of all eight anchors.
@@ -134,12 +147,13 @@ physically-constrained generative process:
   regularised with Tikhonov smoothing on a normalised graph Laplacian.
 - **Manifold drift.** Trial-to-trial non-stationarity is modelled as a
   geodesic walk on $SO(n)$, with the angle path driven by an
-  OU/AR(1) process by default or a long-memory fBm path
+  OU/AR(1) process by default or a fractional Brownian path
   (`process="fbm"` in `generate_drift_rotations`).
-- **Closed-loop SNR.** SNR is calibrated against an effective AC-power
-  metric (`tensoreeg.calc_ac_power`) measured after a 4th-order
-  Butterworth high-pass at 0.1 Hz, so slow drift cannot inflate
-  apparent neural power.
+- **Power calibration.** After removing channel means, the simulator uses
+  class 0 to calibrate power. Class 1 multiplies task amplitude by 1.5 and
+  background amplitude by 0.8. The artifacts keep their baseline gains.
+  With default settings the neural SNR is 5 dB in class 0 and about
+  10.46 dB in class 1. The 20 Hz EMG filter requires `fs > 40` Hz.
 
 ```python
 sim = te.sim_eeg_master(
@@ -153,20 +167,20 @@ sim["audit"]         # list of dicts with realised SNR per trial
 
 ### Augment
 
-Five covariance-level routines that share the same SPD-manifold
-definitions but differ in *where* they place synthetic samples:
+Four methods generate synthetic matrices. A0 aligns the original trials.
 
-| Code | Function | Where it places synthetic samples |
+| Code | Function | Operation |
 |---|---|---|
-| **E0** | `augment_e0` | Off-manifold Euclidean perturbation, calibrated so the median anchor distance matches G0's --- the "fair" off-manifold control |
+| **E0** | `augment_e0` | Add Euclidean noise and calibrate the median distance to the G0 target |
 | **G0** | `augment_g0` | Isotropic tangent jitter at each anchor; legacy log-Euclidean baseline |
 | **G1** | `augment_g1` | Class-aware Gaussian in tangent coordinates with Ledoit--Wolf shrinkage |
 | **G2** | `augment_g2` | Log-Euclidean interpolation between two anchors of the same class |
 | **A0** | `augment_a0` | Transductive Riemannian alignment of source covariances to the (unlabeled) target session mean |
 
-E0/G0/G1/G2 are non-transductive: they need only labelled source
-covariances and a seed. A0 is transductive and consumes the unlabeled
-target stack.
+E0 and G0 can use unlabeled source covariances. G1 and G2 require class
+labels. A0 also needs an unlabeled target session. Check the E0 diagnostic
+for the achieved ratio and the A0 diagnostics for both residuals. A warning
+indicates that a requested tolerance was missed.
 
 ### Audit
 
@@ -203,11 +217,10 @@ result = te.replay_from_manifest(
     g2_group,
     source_cov_list=anchors,
     source_labels=labels,
-    ratio_per_anchor=3,
     g2_beta_alpha=1.0,
 )
-# result["cov"] matches augment_g2(..., seed=g2_group[0]["method_seed"])["cov"]
-# byte-for-byte within Python.
+# The manifest supplies both the seed and the number of samples per anchor.
+assert result["cov"].shape == (24, 6, 6)
 ```
 
 A0 is intentionally not replayable from manifest seeds alone (it needs
@@ -241,11 +254,9 @@ python -m pip install -e ".[test]"
 pytest -q
 ```
 
-Currently 65 tests across the SPD, augmentation, fidelity, manifest,
-simulation, and end-to-end modules. The end-to-end suite exercises the
-full `sim_eeg_master() -> tensor_to_cov() -> 4 augmentations ->
-audit_covariance_fidelity()` pipeline and verifies byte-equivalent
-manifest replay for every non-A0 method.
+To compare all six metrics on identical matrices, place the R and Python
+checkouts side by side. With Rscript available, run
+`python tools/check_r_parity.py ../TensorEEG` from the Python checkout.
 
 ---
 
@@ -269,6 +280,9 @@ environment.
 ---
 
 ## Citation
+
+For the current 0.10.1 source, cite the published article and record your
+Git commit. The following software citation applies to the archived 0.10.0 release.
 
 > Shen, Y. (2026). *TensorEEG-py* (v0.10.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25779242](https://doi.org/10.5281/zenodo.25779242)
 

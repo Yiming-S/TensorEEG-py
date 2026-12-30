@@ -113,3 +113,88 @@ def test_replay_each_method_has_correct_count(
             group, example_anchors, example_labels, ratio_per_anchor=3
         )
         assert res["cov"].shape == (n * 3, example_anchors.shape[1], example_anchors.shape[2]), method
+
+
+@pytest.fixture
+def g2_rows(example_manifest_path):
+    return [row for row in te.read_calibration_manifest(example_manifest_path)
+            if row["method_code"] == "G2"]
+
+
+def test_manifest_ratio_and_explicit_override(g2_rows, example_anchors, example_labels):
+    x, y = example_anchors, example_labels
+    group = [dict(row, n_synthetic_per_anchor=1) for row in reversed(g2_rows)]
+    replay = te.replay_from_manifest(group, x, y)
+    direct = te.augment_g2(x, y, n_aug=1, seed=group[0]["method_seed"])
+    np.testing.assert_array_equal(replay["cov"], direct["cov"])
+    override = te.replay_from_manifest(group, x, y, ratio_per_anchor=2)
+    assert len(override["cov"]) == 2 * len(x)
+    with pytest.raises(ValueError, match="ratio_per_anchor"):
+        te.replay_from_manifest(group, x, y, ratio_per_anchor=1.5)
+    group[1]["n_synthetic_per_anchor"] = 2
+    with pytest.raises(ValueError, match="n_synthetic_per_anchor"):
+        te.replay_from_manifest(group, x, y, ratio_per_anchor=2)
+    for row in group:
+        row["n_synthetic_per_anchor"] = 0
+    with pytest.raises(ValueError, match="n_synthetic_per_anchor"):
+        te.replay_from_manifest(group, x, y)
+    for row in group:
+        row["method_code"] = "R0"
+    assert len(te.replay_from_manifest(group, x, y, ratio_per_anchor=2)["cov"]) == 0
+    for row in group:
+        row["n_synthetic_per_anchor"] = 1
+    with pytest.raises(ValueError, match="n_synthetic_per_anchor"):
+        te.replay_from_manifest(group, x, y)
+
+
+def test_replay_checks_source_labels(g2_rows, example_anchors, example_labels):
+    with pytest.raises(ValueError, match="source_labels"):
+        te.replay_from_manifest(g2_rows, example_anchors, example_labels[::-1])
+
+
+@pytest.mark.parametrize("key,value,error", [
+    ("method_seed", 42, "method_seed"),
+    ("real_seed", 52, "real_seed"),
+    ("method_seed", 1.5, "method_seed"),
+    ("method_seed", None, "method_seed"),
+    ("status", "failed_match", "status"),
+    ("resample_id", 2, "exactly one"),
+    ("class_label", 0, "one row per class"),
+    ("n_real_trials", 5, "n_real_trials"),
+    ("n_synthetic_per_anchor", 1.2, "n_synthetic_per_anchor"),
+    ("real_trial_ids", [4, 5, 6], "real_trial_ids"),
+    ("real_trial_ids", [4, 5, 6, 6], "distinct"),
+    ("real_trial_ids", [4, 5, 6, 8], "outside source range"),
+    ("real_trial_ids", [4, 5, 6, -1], "outside source range"),
+    ("real_trial_ids", [4, 5, 6, 7.1], "real_trial_ids"),
+])
+def test_replay_checks_each_row(g2_rows, example_anchors, example_labels, key, value, error):
+    g2_rows[1][key] = value
+    with pytest.raises(ValueError, match=error):
+        te.replay_from_manifest(g2_rows, example_anchors, example_labels)
+
+
+def test_csv_uint64_seed_and_invalid_ids(tmp_path, example_manifest_path,
+                                        example_anchors, example_labels):
+    from pathlib import Path
+
+    text = Path(example_manifest_path).read_text()
+    seed = 2**64 - 1
+    path = tmp_path / "manifest.csv"
+    path.write_text(text.replace("1004", str(seed)))
+    group = [r for r in te.read_calibration_manifest(path) if r["method_code"] == "G2"]
+    assert all(r["method_seed"] == seed for r in group)
+    replay = te.replay_from_manifest(group, example_anchors, example_labels)
+    assert replay["params"]["method_seed"] == seed
+    direct = te.augment_g2(example_anchors, example_labels, n_aug=3, seed=seed)
+    np.testing.assert_array_equal(replay["cov"], direct["cov"])
+    group[1]["method_seed"] = seed - 1
+    with pytest.raises(ValueError, match="method_seed"):
+        te.replay_from_manifest(group, example_anchors, example_labels)
+    for ids in ("[0.5, 1]", "[0, 1,]", "[0, true]", "0, 1"):
+        path.write_text(text.replace("[0, 1, 2, 3]", ids))
+        with pytest.raises(ValueError, match="real_trial_ids"):
+            te.read_calibration_manifest(path)
+    path.write_text(text.replace("1004", "1004.5"))
+    with pytest.raises(ValueError, match="method_seed"):
+        te.read_calibration_manifest(path)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
-from scipy.signal import butter, filtfilt
+from scipy.fft import dct
 
 __all__ = [
     "rbf_kernel",
@@ -66,43 +66,40 @@ def rbf_kernel(
 def calc_ac_power(X: np.ndarray, fs: float) -> float:
     """Effective AC power after a 4th-order 0.1 Hz Butterworth high-pass.
 
-    Used by :func:`tensoreeg.sim_eeg_master`'s closed-loop SNR control to
-    measure neural / artifact / drift power without contamination from
-    DC offset and slow drift.
+    Remove each channel mean and reflect the signal at both ends.
+    Apply the forward-backward filter response in the cosine basis and
+    compute mean squared amplitude using Parseval's identity. This also
+    works for short trials and yields zero for a single time point.
 
     Parameters
     ----------
     X : (n_time, n_channels) ndarray
         Trial time series.
     fs : float
-        Sampling rate in Hz.
+        Sampling rate in Hz, greater than 0.2.
 
     Returns
     -------
     float
-        Mean squared power after high-pass filtering. Returns ``0.0`` for
-        non-finite inputs or if filtering produces NaNs.
+        Mean squared filtered amplitude. Returns ``0.0`` for non-finite input.
     """
     X = np.asarray(X, dtype=float)
     if X.ndim != 2:
         raise ValueError("X must be a 2D matrix [time x channels].")
     if X.shape[0] < 1 or X.shape[1] < 1:
         raise ValueError("X must have at least one row and one column.")
-    if not (np.isfinite(fs) and fs > 0):
-        raise ValueError("fs must be a single positive finite number.")
-    if not np.all(np.isfinite(X)):
+    if not (np.isfinite(fs) and fs > 0.2):
+        raise ValueError("fs must exceed 0.2 Hz for a 0.1 Hz high-pass cutoff.")
+    n = X.shape[0]
+    if n == 1 or not np.all(np.isfinite(X)):
         return 0.0
-    b, a = butter(4, 0.1 / (fs / 2.0), btype="high")
-    n_time = X.shape[0]
-    # filtfilt requires len(x) > 3 * max(len(a), len(b)) for default padlen.
-    padlen = min(3 * max(len(a), len(b)), n_time - 1)
-    if padlen < 0:
-        return 0.0
-    X_filt = np.column_stack([
-        filtfilt(b, a, X[:, k], padlen=padlen) for k in range(X.shape[1])
-    ])
-    val = float(np.mean(X_filt ** 2))
-    return 0.0 if not np.isfinite(val) else val
+
+    X = X - X.mean(axis=0)
+    # DCT-II is the real basis for a 2n-point even extension. Exclude DC.
+    spectrum = dct(X, type=2, axis=0, norm="ortho")[1:]
+    omega = np.pi * np.arange(1, n) / (2 * n)
+    gain = 1 / (1 + (np.tan(np.pi * 0.1 / fs) / np.tan(omega)) ** 8)
+    return float(np.sum((spectrum * gain[:, None]) ** 2) / X.size)
 
 
 def tensor_to_cov(

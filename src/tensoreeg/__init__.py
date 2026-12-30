@@ -24,7 +24,7 @@ https://doi.org/10.3390/sym18121952
 
 from __future__ import annotations
 
-__version__ = "0.10.0"
+__version__ = "0.10.1"
 
 # --- Foundation: SPD utilities, covariance helpers ----------------------------
 from .spd import (

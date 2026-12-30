@@ -1,9 +1,8 @@
 """SimEEG simulator demonstration: generate a tensor and validate it.
 
 Mirrors the ``tensoreeg-validation`` vignette of the R package: produce
-a small synthetic tensor with controlled SNR, and report the realised
-SNR audit, the spatial / temporal / spectral structure, and whether
-the closed-loop SNR control hit its target.
+a small synthetic tensor and check each trial's SNR after applying
+the task and background gains for its class.
 
 Run::
 
@@ -12,13 +11,15 @@ Run::
 
 from __future__ import annotations
 
+from importlib.util import find_spec
+
 import numpy as np
 
 import tensoreeg as te
 
 
 def main() -> None:
-    print("Generating a 6-trial / 8-channel / 4-source tensor at 5 dB...")
+    print("Generating a 6-trial / 8-channel / 4-source tensor at a baseline of 5 dB...")
     sim = te.sim_eeg_master(
         n_trials=6,
         n_time=400,
@@ -37,8 +38,10 @@ def main() -> None:
     print(f"  fs:          {sim['params']['fs']:.0f} Hz")
 
     snr = np.array([row["Realized_SNR_Neural"] for row in sim["audit"]])
-    print(f"  realised SNR (dB): {np.round(snr, 3).tolist()}  "
-          f"(target = 5.0)")
+    expected = sim["params"]["snr_neural_db"] + sim["labels"] * 20 * np.log10(1.5 / 0.8)
+    np.testing.assert_allclose(snr, expected)
+    print(f"  realised SNR (dB): {np.round(snr, 3).tolist()}")
+    print(f"  expected SNR (dB): {np.round(expected, 3).tolist()}")
 
     # Convert to covariance and run a quick augmentation + audit.
     cov = te.tensor_to_cov(sim["data"], ridge=1e-6, centre=True)
@@ -64,9 +67,7 @@ def main() -> None:
     print(f"  fs:          {multi['fs']:.0f} Hz")
 
     # Optional: matplotlib dashboard if available.
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
+    if find_spec("matplotlib") is None:
         print("\n(matplotlib not installed -> skipping the validation dashboard)")
         return
     from tensoreeg.visualization import plot_sim_dashboard

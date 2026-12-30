@@ -126,3 +126,45 @@ def test_audit_handles_empty_synthetic(synthetic_anchors):
     res = te.audit_covariance_fidelity(anchors, empty, np.empty(0, dtype=int))
     assert res["n_synthetic"] == 0
     assert np.isnan(res["log_euclidean_to_reference"])
+
+
+@pytest.mark.parametrize("scale", [1e-18, 1e-13, 1e12])
+def test_change_of_covariance_units_preserves_audit(scale):
+    A = np.array([[2.0, 0.3], [0.3, 1.0]])
+    B = np.array([[1.0, -0.4], [-0.4, 3.0]])
+    C = scale * np.diag([1.0, 2.0])
+    distance = te.cov_affine_invariant_distance
+    assert distance(C, C) == pytest.approx(0, abs=1e-12)
+    assert distance(C, 10 * C) == pytest.approx(np.sqrt(2) * np.log(10))
+    assert distance(10 * C, C) == pytest.approx(np.sqrt(2) * np.log(10))
+    assert te.cov_trace_ratio(C, C) == pytest.approx(1)
+    assert te.cov_condition_ratio(scale * np.diag([1.0, 8.0]), C) == pytest.approx(4)
+    base = te.audit_covariance_fidelity([A], [B], [0])
+    scaled = te.audit_covariance_fidelity([scale * A], [scale * B], [0])
+    for key, value in base.items():
+        assert scaled[key] == pytest.approx(value, rel=1e-10)
+
+
+def test_relative_floor_treats_both_spectra_symmetrically():
+    a = np.diag([1e-15, 1.0])
+    b = np.diag([1.0, 2.0])
+    d = te.cov_affine_invariant_distance
+    assert d(a, b, 1e-8) == pytest.approx(d(b, a, 1e-8), rel=1e-10)
+    assert d(a, a, 1e-8) == pytest.approx(0, abs=1e-12)
+    rotated = np.array([[1, 1 - 1e-13], [1 - 1e-13, 1]])
+    assert d(rotated, rotated) == pytest.approx(0, abs=1e-12)
+    with pytest.raises(ValueError, match="eigenvalue_floor"):
+        d(a, b, -1)
+    with pytest.raises(ValueError, match="trace"):
+        te.cov_trace_ratio(b, np.zeros_like(b))
+    assert np.isnan(te.cov_eigenvalue_correlation([[1]], [[1]]))
+
+
+def test_explicit_reference_and_anchor_indices():
+    a = np.diag([1.0, 2.0])
+    anchors = [a, 3 * a]
+    assert te.audit_covariance_fidelity(anchors, [a], [0])["trace_ratio"] == 0.5
+    assert te.audit_covariance_fidelity(anchors, [a], [0], a)["trace_ratio"] == 1
+    for bad in (-1, 0.5, 2, np.nan):
+        with pytest.raises(ValueError, match="anchor_idx"):
+            te.cov_anchor_perturbation_distance(anchors, [a], [bad])

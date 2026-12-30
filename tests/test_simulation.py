@@ -139,15 +139,15 @@ def test_sim_eeg_master_reproducible():
 
 
 def test_sim_eeg_master_realised_snr_close_to_target():
-    """Closed-loop SNR should land within ~0.5 dB of the target."""
+    """Class 0 uses the requested SNR, class 1 applies the two gains."""
     sim = te.sim_eeg_master(
         n_trials=4, n_time=400, n_channels=8, n_sources=4, fs=250.0,
         snr_neural_db=5.0,
         target_freqs=[10, 12, 11, 9], seed=42, verbose=False,
     )
     snrs = np.array([row["Realized_SNR_Neural"] for row in sim["audit"]])
-    snrs = snrs[np.isfinite(snrs)]
-    assert np.all(np.abs(snrs - 5.0) < 1.0)
+    expected = 5.0 + sim["labels"] * 20 * np.log10(1.5 / 0.8)
+    np.testing.assert_allclose(snrs, expected, rtol=1e-12)
 
 
 def test_sim_eeg_master_alternating_labels():
@@ -188,3 +188,93 @@ def test_tensor_to_cov_spd_output():
     for k in range(cov.shape[0]):
         e = np.linalg.eigvalsh(cov[k])
         assert np.all(e > 0), f"trial {k} not SPD"
+
+
+def test_class_gains_preserve_artifacts_and_change_covariance_shape():
+    def simulate(cls):
+        return te.sim_eeg_master(
+            4, 400, 8, 4, class_labels=[cls] * 4, seed=42, verbose=False
+        )
+
+    x, y = simulate(0), simulate(1)
+    assert any(a["Fast_Artifact_Power"] > 0 for a in x["audit"])
+    for a, b in zip(x["audit"], y["audit"]):
+        assert b["Task_Power"] == pytest.approx(1.5**2 * a["Task_Power"])
+        assert b["Background_Power"] == pytest.approx(0.8**2 * a["Background_Power"])
+        assert a["Drift_Power"] == pytest.approx(0.5 * a["Neural_Power"])
+        assert a["Drift_Power"] == b["Drift_Power"]
+        assert a["Fast_Artifact_Power"] == b["Fast_Artifact_Power"]
+        if a["Fast_Artifact_Power"] > 0:
+            assert a["Fast_Artifact_Power"] == pytest.approx(a["Neural_Power"])
+        else:
+            assert np.isnan(a["Realized_SNR_Artifact"])
+
+    def shape(z):
+        cov = np.cov(z["data"][:, :, 0], rowvar=False)
+        return cov / np.trace(cov)
+
+    assert np.linalg.norm(shape(x) - shape(y)) > 1e-3
+
+
+def test_ac_power_removes_offsets_and_handles_short_records():
+    t = np.arange(500) / 250
+    wave = np.column_stack([np.sin(2 * np.pi * 10 * t), np.cos(2 * np.pi * 10 * t)])
+    power = te.calc_ac_power(wave, 250)
+    assert power == pytest.approx(0.5, abs=1e-5)
+    assert te.calc_ac_power(wave + [10, -50], 250) == pytest.approx(power, abs=1e-12)
+    assert te.calc_ac_power(np.full((1, 3), 7), 250) == 0.0
+    assert te.calc_ac_power(np.full((8, 2), 7), 250) == 0.0
+    assert te.calc_ac_power(np.array([[1], [3]]), 250) == pytest.approx(1.0)
+    # One cosine bin exactly at 0.1 Hz has half amplitude after two passes.
+    cutoff = np.cos(np.pi * (np.arange(10) + 0.5) / 10)[:, None]
+    assert te.calc_ac_power(cutoff, 2) == pytest.approx(0.125, abs=1e-12)
+    with pytest.raises(ValueError, match="0.2 Hz"):
+        te.calc_ac_power(wave, 0.2)
+
+
+@pytest.mark.parametrize("h", [0.25, 0.5, 0.85])
+def test_fbm_increment_covariance(h):
+    from tensoreeg.simulation.manifold import _angle_path_fbm
+
+    rng = np.random.default_rng(42)
+    paths = np.stack([_angle_path_fbm(9, h, 0.05, rng) for _ in range(400)])
+    assert np.all(paths[:, 0] == 0)
+    increments = np.diff(paths, axis=1) / 0.05
+    assert np.mean(increments**2) == pytest.approx(1, abs=0.1)
+    lag1 = np.mean(increments[:, :-1] * increments[:, 1:])
+    assert lag1 == pytest.approx(2 ** (2 * h - 1) - 1, abs=0.1)
+    rots = te.generate_drift_rotations(2, 6, process="fbm", hurst=h, rng=rng)
+    np.testing.assert_allclose(rots[0], np.eye(2))
+    assert np.linalg.norm(rots[1] - np.eye(2)) > 0
+    np.testing.assert_allclose(rots[1].T @ rots[1], np.eye(2), atol=1e-12)
+    np.testing.assert_array_equal(_angle_path_fbm(1, h, 0.05, rng), [0.0])
+    np.testing.assert_array_equal(_angle_path_fbm(4, h, 0, rng), np.zeros(4))
+
+
+@pytest.mark.parametrize("freq", [10, 25])
+def test_single_source_var_preserves_pole_frequency(freq):
+    system = te.setup_var2_system(1, 128, [freq])
+    np.testing.assert_allclose(system["Phi1"], [[1.9 * np.cos(2 * np.pi * freq / 128)]])
+    np.testing.assert_allclose(system["Phi2"], [[-0.95**2]])
+
+
+@pytest.mark.parametrize("fs", [32, 40])
+def test_emg_cutoff_checked_before_random_draws(fs):
+    rng = np.random.default_rng(19)
+    state = rng.bit_generator.state
+    with pytest.raises(ValueError, match="40 Hz"):
+        te.sim_artifacts(128, 8, fs, np.zeros((8, 3)), rng=rng)
+    assert rng.bit_generator.state == state
+    for seed in (1, 3):
+        with pytest.raises(ValueError, match="40 Hz"):
+            te.sim_eeg_master(1, 128, 8, 3, fs, seed=seed, verbose=False)
+
+
+def test_single_channel_runs_keep_trial_matrices_and_discard_the_gap():
+    session = te.sim_multirun_session(
+        2, 2, 1, False, n_time=64, n_channels=1, n_sources=1, fs=128, seed=12
+    )
+    full = te.sim_eeg_master(5, 64, 1, 1, 128, seed=12, verbose=False)
+    kept = [0, 1, 3, 4]
+    np.testing.assert_array_equal(session["y"], full["labels"][kept])
+    np.testing.assert_array_equal(session["x"], np.moveaxis(full["data"][:, :, kept], -1, 0))

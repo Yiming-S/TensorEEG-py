@@ -95,12 +95,16 @@ def spd_project(M: np.ndarray, floor: float = 1e-6) -> np.ndarray:
 
     Used by :func:`tensoreeg.augmentation.augment_cov_amplitude_matched_euclidean`
     (E0) when the additive Euclidean perturbation pushes the result outside
-    the cone.
+    the cone. The absolute floor is bounded below by the rounding scale
+    of the eigendecomposition.
     """
+    if not np.isfinite(floor) or floor <= 0:
+        raise ValueError("floor must be positive and finite.")
     A = ensure_symmetric(M)
     vals, vecs = eigh(A)
-    vals = np.maximum(vals, floor)
-    return (vecs * vals) @ vecs.T
+    rounding = np.finfo(float).eps * A.shape[0] * np.max(np.abs(vals))
+    vals = np.maximum(vals, max(floor, rounding))
+    return ensure_symmetric((vecs * vals) @ vecs.T)
 
 
 def log_euclidean_distance(C1: np.ndarray, C2: np.ndarray) -> float:
@@ -123,6 +127,10 @@ def affine_invariant_distance(
 ) -> float:
     r"""Affine-invariant Riemannian distance.
 
+    Each spectrum is bounded below by ``eigenvalue_floor`` times its
+    largest eigenvalue. Changing the units of both matrices together
+    leaves the distance unchanged.
+
     .. math::
 
         d_{\\mathrm{AI}}(C_1, C_2) =
@@ -132,13 +140,23 @@ def affine_invariant_distance(
     A2 = _as_2d(C2, "C2")
     if A1.shape != A2.shape:
         raise ValueError("C1 and C2 must have the same shape.")
-    A1 = ensure_symmetric(A1)
-    A2 = ensure_symmetric(A2)
-    vals, vecs = eigh(A1)
-    vals = np.maximum(vals, eigenvalue_floor)
-    inv_sqrt = (vecs * (vals ** -0.5)) @ vecs.T
-    middle = inv_sqrt @ A2 @ inv_sqrt
-    return float(np.linalg.norm(spd_logm(middle)))
+    if not 0 < eigenvalue_floor <= 1:
+        raise ValueError("eigenvalue_floor must be a fraction in (0, 1].")
+    a, qa = eigh(ensure_symmetric(A1))
+    # Avoid amplifying roundoff when whitening a matrix by itself.
+    if a[0] > 0 and np.array_equal(A1, A2):
+        return 0.0
+    b, qb = eigh(ensure_symmetric(A2))
+    if a[0] <= 0 or b[0] <= 0:
+        raise ValueError("Both covariance matrices must be positive definite.")
+    # Squared singular values of the whitened factor give the generalized
+    # eigenvalues. Delay taking the square until after computing the log.
+    da = np.sqrt(np.maximum(a / a[-1], eigenvalue_floor))
+    db = np.sqrt(np.maximum(b / b[-1], eigenvalue_floor))
+    factor = (qa.T @ qb) * (db[None, :] / da[:, None])
+    singular = np.linalg.svd(factor, compute_uv=False)
+    log_eig = 2 * np.log(singular) + (np.log(b[-1]) - np.log(a[-1]))
+    return float(np.linalg.norm(log_eig))
 
 
 def vech_indices(p: int) -> Tuple[np.ndarray, np.ndarray]:

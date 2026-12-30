@@ -11,6 +11,12 @@ from scipy.spatial.distance import squareform, pdist
 __all__ = ["sim_artifacts"]
 
 
+def _check_artifact_fs(fs: float) -> None:
+    # Check the cutoff before drawing the random number of EMG bursts.
+    if not (np.isfinite(fs) and fs > 40):
+        raise ValueError("fs must exceed 40 Hz for the 20 Hz EMG high-pass cutoff.")
+
+
 def sim_artifacts(
     n_time: int,
     n_channels: int,
@@ -19,6 +25,8 @@ def sim_artifacts(
     rng: Optional[np.random.Generator] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Generate fast (EOG + EMG) and slow (drift) artifact components.
+
+    The sampling rate must exceed 40 Hz for the 20 Hz EMG high-pass filter.
 
     Returns
     -------
@@ -31,14 +39,14 @@ def sim_artifacts(
     """
     if n_time < 1 or n_channels < 1:
         raise ValueError("n_time and n_channels must be positive integers.")
-    if not (np.isfinite(fs) and fs > 0):
-        raise ValueError("fs must be a single positive finite number.")
+    _check_artifact_fs(fs)
     coords = np.asarray(coords_sens, dtype=float)
-    if coords.shape[0] != n_channels or coords.shape[1] < 3:
+    if coords.ndim != 2 or coords.shape[0] != n_channels or coords.shape[1] < 3:
         raise ValueError(
             f"coords_sens must have shape ({n_channels}, >=3); "
             f"got {coords.shape}"
         )
+    coords = coords[:, :3]
     if rng is None:
         rng = np.random.default_rng()
     n_time = int(n_time)
