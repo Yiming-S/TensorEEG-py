@@ -1,4 +1,4 @@
-"""Cross-language reproducibility demo: read manifest CSV, replay each method.
+"""Read the shared manifest format and replay each method in Python.
 
 Reads the bundled ``example_manifest.csv``, replays the synthetic stack
 for every method code (R0 / E0 / G0 / G1 / G2), and verifies byte-
@@ -68,9 +68,8 @@ def main() -> None:
             f"{aud['anchor_perturbation_distance']:>10.4f}"
         )
 
-    print("\nThe Python protocol driver in the manuscript writes the "
-          "same manifest format; this script is the audit trail you "
-          "give a reviewer.\n")
+    print("\nThe example uses the manifest format from Shen (2026). "
+          "See https://doi.org/10.3390/sym18121952 for the study.\n")
 
 
 if __name__ == "__main__":

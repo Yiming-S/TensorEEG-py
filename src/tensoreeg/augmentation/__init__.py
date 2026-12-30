@@ -1,6 +1,6 @@
 """Covariance-aware augmentation family.
 
-Each routine maps a stack of SPD anchor covariances to a stack of
+E0, G0, G1 and G2 use only source data. Each method generates a stack of
 synthetic SPD covariances and returns a structured result containing
 
 - ``cov``: ``(n_anchor * n_aug, p, p)`` SPD array,
@@ -11,10 +11,8 @@ synthetic SPD covariances and returns a structured result containing
   ``None`` if no labels were supplied,
 - ``params``: a dict of resolved parameters.
 
-E0 / G0 / G1 / G2 are non-transductive (they need only labelled source
-covariances and a seed). A0 is transductive: it consults the unlabeled
-target-session covariance stack at fit time and is reported as a
-transfer-learning upper bound rather than a non-inferiority candidate.
+A0 aligns source covariances using unlabeled target data. Shen (2026)
+reports A0 separately in the supplement (https://doi.org/10.3390/sym18121952).
 """
 
 from .e0 import augment_cov_amplitude_matched_euclidean
@@ -23,7 +21,7 @@ from .g1 import augment_cov_empirical_tangent
 from .g2 import augment_cov_geodesic_mixup
 from .a0 import augment_cov_alignment_riemannian
 
-# Short aliases that mirror the method codes used in Shen & Degras (2026).
+# Short aliases that mirror the method codes used in Shen (2026).
 augment_e0 = augment_cov_amplitude_matched_euclidean
 augment_g0 = augment_cov_riemannian
 augment_g1 = augment_cov_empirical_tangent

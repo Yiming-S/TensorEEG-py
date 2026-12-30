@@ -57,7 +57,7 @@ def test_dimension_normalization_factor(synthetic_anchors):
 
 
 # -------------------------------------------------------------------------
-# Expected ranking E0 > G0 > G1 > G2 (paper Table 5).
+# Compare the four methods on the seeded synthetic fixture.
 
 
 def test_fidelity_ranking_e0_g0_g1_g2(synthetic_anchors):
@@ -71,9 +71,7 @@ def test_fidelity_ranking_e0_g0_g1_g2(synthetic_anchors):
         anchors, a["cov"], a["anchor"]
     )["log_euclidean_to_reference"]
     d_e0, d_g0, d_g1, d_g2 = le(aug_e0), le(aug_g0), le(aug_g1), le(aug_g2)
-    # Non-strict ordering: G2 should beat G1 should beat G0; E0 (off-manifold)
-    # is worst on average. The G0 / G1 ordering can flip on some anchor
-    # geometries due to shrinkage; require E0 worst and G2 best instead.
+    # On these anchors G2 has the smallest log-Euclidean distance.
     assert d_g2 == min(d_e0, d_g0, d_g1, d_g2), (
         f"G2 should be the smallest LE distance: "
         f"E0={d_e0:.4f} G0={d_g0:.4f} G1={d_g1:.4f} G2={d_g2:.4f}"

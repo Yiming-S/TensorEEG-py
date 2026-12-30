@@ -1,9 +1,9 @@
 """Six-metric covariance fidelity audit.
 
-The metrics implemented here are the ones reported in Table 5 of Shen
-& Degras (2026):
+For the multi-dataset evaluation, see Shen (2026),
+https://doi.org/10.3390/sym18121952. The package measures
 
-- log-Euclidean distance to a class-mean reference,
+- log-Euclidean distance to a reference covariance,
 - affine-invariant Riemannian distance to the same reference,
 - Pearson correlation of eigenvalue spectra,
 - trace ratio,
@@ -19,7 +19,7 @@ scaling.
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Union
+from typing import Optional, Sequence
 
 import numpy as np
 from scipy.linalg import eigh

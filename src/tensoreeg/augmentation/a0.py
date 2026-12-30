@@ -62,10 +62,9 @@ def augment_cov_alignment_riemannian(
         \\qquad
         \\tilde C_i = W C_i W^{\\top}.
 
-    A0 consults unlabeled target covariances and is therefore
-    *transductive*. In Shen & Degras (2026) it is reported as a
-    transfer-learning upper bound rather than a non-inferiority
-    candidate.
+    A0 uses unlabeled target covariances. Shen (2026) therefore reports
+    it separately in the supplement and excludes it from the
+    non-inferiority tests (https://doi.org/10.3390/sym18121952).
 
     Parameters
     ----------

@@ -39,7 +39,7 @@ dev  = ["pytest>=7", "pytest-cov>=4", "matplotlib>=3.4", "build", "twine"]
 Homepage   = "https://github.com/Yiming-S/TensorEEG-py"
 Repository = "https://github.com/Yiming-S/TensorEEG-py"
 "R package" = "https://github.com/Yiming-S/TensorEEG"
-Paper      = "https://github.com/Yiming-S/TensorEEG"
+Paper      = "https://doi.org/10.3390/sym18121952"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

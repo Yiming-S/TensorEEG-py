@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple, Union
+from typing import Optional, Sequence, Union
 
 import numpy as np
 
@@ -66,12 +66,9 @@ def make_rng(seed: Optional[int]) -> np.random.Generator:
     """Build a numpy ``Generator`` from an optional seed.
 
     A scalar integer seed makes the augmentation reproducible within
-    Python; ``None`` defers to NumPy's default entropy. Note that even
-    with the same scalar seed the output is not byte-equivalent to the R
-    reference, because R and NumPy use different underlying RNGs. The
-    paper's reproducibility contract is at the metric level (fidelity
-    audit numbers agree to a small tolerance), not at byte level
-    cross-language.
+    Python. ``None`` uses NumPy's default entropy. R and NumPy use different
+    random number generators, so compare fidelity metrics across languages
+    using the same input matrices.
     """
     if seed is None:
         return np.random.default_rng()

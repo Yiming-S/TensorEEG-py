@@ -7,7 +7,6 @@ Public-facing helpers (``rbf_kernel``, ``calc_ac_power``,
 from __future__ import annotations
 
 import warnings
-from typing import Optional
 
 import numpy as np
 from scipy.signal import butter, filtfilt
@@ -157,20 +156,18 @@ def warn_synthetic_real_ratio(
     lower_anchor: int = 10,
     upper_anchor: int = 40,
 ) -> None:
-    """Emit the budget-dependent failure warning documented in the paper.
+    """Warn about classifier sensitivity when using G0.
 
-    Restricted to the regime where the failure was empirically observed
-    (``10 <= n_anchor < 40`` with ``r >= 3``); toy unit-test fixtures
-    (``n_anchor < 10``) are skipped so they do not clutter test output.
+    The warning thresholds use the total anchor count. Shen (2026)
+    reports calibration budgets per class.
     """
     if n_aug >= ratio_threshold and lower_anchor <= n_anchor < upper_anchor:
         warnings.warn(
-            f"Synthetic-to-real ratio {int(n_aug)}:1 with only "
-            f"{int(n_anchor)} real anchors. Isotropic tangent jitter (G0) "
-            "showed a reproducible budget-dependent failure on "
-            "BNCI2014_001 at ncal=30 with r=3 in Shen & Degras (2026); "
-            "consider G2 (geodesic mixup) or a smaller n_aug if "
-            "downstream accuracy is the goal.",
+            f"Synthetic-to-real ratio {int(n_aug)}:1 with {int(n_anchor)} "
+            "real anchors. Check G0 against a real-only baseline. On "
+            "BNCI2014_001 at 30 trials per class and a 3:1 ratio, the effect "
+            "depended on the LDA covariance estimator "
+            "(Shen, 2026, doi:10.3390/sym18121952).",
             UserWarning,
             stacklevel=3,
         )

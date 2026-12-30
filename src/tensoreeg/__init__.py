@@ -12,11 +12,14 @@ Python API mirrors the R package's flat namespace::
                                         seed=42)
     audit = te.audit_covariance_fidelity(cov, aug["cov"], aug["anchor"])
 
-For the four-method audit story see
-``examples/covariance_audit.py``.
+See ``examples/covariance_audit.py`` for a comparison of four augmentation
+methods and ``examples/manifest_replay.py`` for seeded replay in Python.
 
-For cross-language reproducibility against the Python protocol driver
-of Shen & Degras (2026) see ``examples/manifest_replay.py``.
+Related study
+-------------
+Shen, Y. (2026). Covariance-Aware Augmentation for Cross-Session BCI:
+A Multi-Dataset Evaluation. Symmetry, 18(12), 1952.
+https://doi.org/10.3390/sym18121952
 """
 
 from __future__ import annotations

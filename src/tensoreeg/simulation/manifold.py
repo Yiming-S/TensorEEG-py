@@ -78,8 +78,9 @@ def generate_drift_rotations(
     sigma_eps : float, default 0.05
         Standard deviation of the angle innovations.
     process : {"ou", "fbm"}, default "ou"
-        ``"ou"`` is the SimEEG benchmark drift used in Shen & Degras
-        (2026); ``"fbm"`` is provided for sensitivity studies.
+        ``"ou"`` uses a mean-reverting angle process. ``"fbm"`` selects
+        the fractional Brownian motion model. For the separate controlled
+        rotation experiment, see Shen (2026), https://doi.org/10.3390/sym18121952.
     hurst : float in (0, 1), default 0.85
         Hurst index for the fBm path. Ignored when ``process="ou"``.
     rng : numpy Generator, optional

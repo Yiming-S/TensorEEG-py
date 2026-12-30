@@ -42,12 +42,7 @@ def test_read_calibration_manifest_missing_columns():
 def test_replay_g2_byte_equivalent_to_direct(
     example_manifest_path, example_anchors, example_labels
 ):
-    """Manifest replay must produce identical bytes to a direct seeded call.
-
-    (R-side test calls this 'byte-equivalence within Python'; the
-    cross-language analogue is checked in test_cross_language.py at the
-    metric level.)
-    """
+    """Replay and a direct seeded G2 call must agree exactly within Python."""
     manifest = te.read_calibration_manifest(example_manifest_path)
     g2_group = [r for r in manifest if r["method_code"] == "G2"]
     g2_seed = g2_group[0]["method_seed"]

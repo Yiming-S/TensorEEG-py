@@ -43,14 +43,11 @@ The R package is canonical; TensorEEG-py mirrors its full API so that:
 - the study's `scripts/protocol/` driver and any user's R or
   Python audit can talk to each other through a shared
   `calibration_manifest.csv` schema,
-- a reviewer can byte-equivalently reproduce a synthetic stack from
-  manifest seeds **inside Python**, and check that the metric-level
-  fidelity output agrees with the R run.
+- a reviewer can compare a manifest replay with a direct seeded call in Python.
 
-Cross-language reproducibility is at the metric level (fidelity numbers
-agree to small relative tolerance), not at byte level: NumPy and R use
-different RNGs, so the same scalar seed yields different bytes. Within
-each language, byte-equivalence is enforced.
+NumPy and R use different random number generators. For a direct
+comparison of fidelity metrics, give both packages the same anchor
+and synthetic matrices and adjust the index base for each language.
 
 ---
 
@@ -59,7 +56,7 @@ each language, byte-equivalence is enforced.
 | Module | Functions | What they do |
 |---|---|---|
 | `tensoreeg.augmentation` | `augment_cov_amplitude_matched_euclidean` (E0), `augment_cov_riemannian` (G0), `augment_cov_empirical_tangent` (G1), `augment_cov_geodesic_mixup` (G2), `augment_cov_alignment_riemannian` (A0) + short aliases `augment_e0/g0/g1/g2/a0` | Five SPD-aware ways to expand a covariance set, ranging from off-manifold Euclidean control to log-Euclidean geodesic mixup |
-| `tensoreeg.fidelity` | `audit_covariance_fidelity` + 5 standalone metrics | Six-metric audit, raw + dimension-normalised |
+| `tensoreeg.fidelity` | `audit_covariance_fidelity` + 6 standalone metrics | Six-metric audit, raw + dimension-normalised |
 | `tensoreeg.manifest` | `read_calibration_manifest`, `replay_from_manifest` | Read the per-cell manifest CSV and reconstruct the synthetic stack byte-equivalently in Python |
 | `tensoreeg.simulation` | `sim_eeg_master`, `sim_multirun_session`, `generate_geometry_mixing`, `generate_drift_rotations`, `setup_var2_system`, `sim_source_var2`, `sim_source_task`, `sim_artifacts` | Full SimEEG generator: Fibonacci-grid hemispherical sensors, Tikhonov-Laplacian volume conduction, OU/AR(1) or fBm manifold drift, VAR(2) backgrounds, Gabor task ERP, EOG/EMG/drift artifacts, closed-loop SNR |
 | `tensoreeg.spd` | `spd_logm`, `spd_expm`, `spd_project`, `log_euclidean_distance`, `affine_invariant_distance`, `vech_log`, `unvech` | Numerical SPD primitives that all of the above are built on |
@@ -117,9 +114,9 @@ print({name: round(le(a), 4) for name, a in
 # {'E0': 0.6014, 'G0': 0.5927, 'G1': 0.5763, 'G2': 0.4717}
 ```
 
-Lower distance = closer to the class-mean covariance geometry. The
-expected ranking E0 > G0 > G1 > G2 is reproduced in seconds on the
-bundled toy data.
+Lower values indicate smaller distances to the mean of all eight anchors.
+The [published study](https://doi.org/10.3390/sym18121952) also assessed
+class-specific references, held-out source trials and decoding accuracy.
 
 ---
 
@@ -163,7 +160,7 @@ definitions but differ in *where* they place synthetic samples:
 | **E0** | `augment_e0` | Off-manifold Euclidean perturbation, calibrated so the median anchor distance matches G0's --- the "fair" off-manifold control |
 | **G0** | `augment_g0` | Isotropic tangent jitter at each anchor; legacy log-Euclidean baseline |
 | **G1** | `augment_g1` | Class-aware Gaussian in tangent coordinates with Ledoit--Wolf shrinkage |
-| **G2** | `augment_g2` | Same-class log-Euclidean geodesic interpolation; the most fidelity-preserving variant |
+| **G2** | `augment_g2` | Log-Euclidean interpolation between two anchors of the same class |
 | **A0** | `augment_a0` | Transductive Riemannian alignment of source covariances to the (unlabeled) target session mean |
 
 E0/G0/G1/G2 are non-transductive: they need only labelled source
@@ -189,7 +186,7 @@ res["normalized"].keys()
 
 Every distance is reported dimension-normalised by
 :math:`\sqrt{p(p+1)/2}` so audits across datasets with different
-channel counts can be pooled honestly. The five standalone metric
+channel counts can be compared. The six standalone metric
 functions (`cov_logeuclidean_distance`, `cov_affine_invariant_distance`,
 `cov_eigenvalue_correlation`, `cov_trace_ratio`, `cov_condition_ratio`,
 `cov_anchor_perturbation_distance`) are exported individually if you
@@ -222,7 +219,7 @@ with a pointer to `augment_a0`.
 
 ```bash
 python examples/covariance_audit.py    # E0/G0/G1/G2 fidelity ranking demo
-python examples/manifest_replay.py     # cross-language reproducibility demo
+python examples/manifest_replay.py     # seeded replay in Python
 python examples/sim_eeg_demo.py        # SimEEG simulator + multirun session
 ```
 

@@ -1,7 +1,7 @@
 """Calibration-manifest reading and seeded replay.
 
-The Python protocol driver in ``scripts/protocol/`` of the manuscript
-writes a per-cell calibration manifest CSV that records, for every
+The ``scripts/protocol/`` driver in the code archive for Shen (2026)
+(https://doi.org/10.3390/sym18121952) writes a CSV that records, for every
 ``(dataset, subject, budget, resample, method, class)`` row,
 
 - the source-trial ids that served as anchors (0-based, JSON list),
@@ -219,7 +219,7 @@ def replay_from_manifest(
 
     source = coerce_cov_stack(source_cov_list, "source_cov_list")
     n_src = source.shape[0]
-    labels_arr = coerce_labels(source_labels, n_src, required=True)
+    coerce_labels(source_labels, n_src, required=True)
 
     # Assemble anchors from real_trial_ids in sorted-class order.
     classes = sorted({r["class_label"] for r in manifest_group})

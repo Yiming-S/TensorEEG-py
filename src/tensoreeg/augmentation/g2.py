@@ -1,4 +1,4 @@
-"""G2: log-Euclidean geodesic mixup (the most fidelity-preserving variant)."""
+"""G2: log-Euclidean geodesic mixup."""
 
 from __future__ import annotations
 
@@ -31,10 +31,9 @@ def augment_cov_geodesic_mixup(
         \\tilde C =
             \\exp\\!\\big( (1-\\alpha) \\log C_i + \\alpha \\log C_j \\big).
 
-    G2 was the most stable geometry-preserving variant in the audit of
-    Shen & Degras (2026), with pooled paired-difference SD
-    :math:`\\hat\\tau = 0.08` pp across four datasets at
-    :math:`n_\\mathrm{cal} = 20`.
+    Shen (2026) found that G2 samples stayed close to the calibration
+    class centers but showed less within-class variation than independent
+    real trials (https://doi.org/10.3390/sym18121952).
 
     Returns
     -------

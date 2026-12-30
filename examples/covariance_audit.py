@@ -1,8 +1,7 @@
 """End-to-end covariance audit on the bundled example anchors.
 
-Reproduces the four-method fidelity ranking E0 > G0 > G1 > G2 on the
-8-anchor toy stack shipped with the package. Mirrors the ``covariance-
-audit`` vignette of the R package.
+Demonstrates four methods from Shen (2026), https://doi.org/10.3390/sym18121952,
+on eight bundled anchors. This example pools both classes for the reference.
 
 Run::
 
@@ -10,8 +9,6 @@ Run::
 """
 
 from __future__ import annotations
-
-import numpy as np
 
 import tensoreeg as te
 
@@ -38,7 +35,7 @@ def main() -> None:
           f"(success={aug_e0['diagnostic']['success']})")
 
     methods = {"E0": aug_e0, "G0": aug_g0, "G1": aug_g1, "G2": aug_g2}
-    print("\nSix-metric fidelity audit (lower distance = closer to class mean):")
+    print("\nFidelity audit (lower LE and AI = closer to the pooled anchor mean):")
     header = (
         f"{'method':<5}"
         f"{'LE':>10}{'AI':>10}{'trace':>10}{'cond':>10}{'anchor':>10}"
@@ -58,10 +55,8 @@ def main() -> None:
             f"{res['normalized']['log_euclidean']:>10.4f}"
         )
 
-    print(
-        "\nLE-distance ranking should be E0 > (G0, G1) > G2 -- with G2 the "
-        "most fidelity-preserving variant.\n"
-    )
+    print("\nLE and AI measure proximity to the reference. Compare within-class "
+          "variation and decoding accuracy separately.\n")
 
 
 if __name__ == "__main__":
