@@ -36,7 +36,9 @@ test = ["pytest>=7", "pytest-cov>=4"]
 dev  = ["pytest>=7", "pytest-cov>=4", "matplotlib>=3.4", "build", "twine"]
 
 [project.urls]
-Homepage   = "https://github.com/Yiming-S/TensorEEG-py"
+Homepage   = "https://yiming-s.github.io/TensorEEG-py/"
+Documentation = "https://yiming-s.github.io/TensorEEG-py/api.html"
+Archive    = "https://doi.org/10.5281/zenodo.25779241"
 Repository = "https://github.com/Yiming-S/TensorEEG-py"
 "R package" = "https://github.com/Yiming-S/TensorEEG"
 Paper      = "https://doi.org/10.3390/sym18121952"

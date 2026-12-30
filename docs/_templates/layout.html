@@ -1,0 +1,66 @@
+{%- extends "basic/layout.html" %}
+{%- set render_sidebar = false %}
+{%- block htmltitle %}
+    <title>{% if pagename == root_doc %}TensorEEG-py | EEG simulation and covariance augmentation{% else %}{{ title|striptags|e }} | TensorEEG-py{% endif %}</title>
+{%- endblock %}
+{%- block linktags %}{% endblock %}
+{%- block extrahead %}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TensorEEG-py" />
+    <meta property="og:title" content="{% if pagename == root_doc %}TensorEEG-py | EEG simulation and covariance augmentation{% else %}{{ title|striptags|e }}{% endif %}" />
+    {%- if description %}
+    <meta property="og:description" content="{{ description }}" />
+    {%- endif %}
+    {%- if pageurl %}
+    <meta property="og:url" content="{{ pageurl|e }}" />
+    {%- endif %}
+    {%- if pagename == "search" %}
+    <meta name="robots" content="noindex" />
+    {%- endif %}
+    {%- if pagename == root_doc %}
+    <script type="application/ld+json">{{ structured_data }}</script>
+    {%- endif %}
+{%- endblock %}
+{%- block relbar1 %}{% endblock %}
+{%- block relbar2 %}{% endblock %}
+{%- block content %}
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="page">
+    <header class="side">
+      <div class="brand">
+        <a href="{{ pathto(root_doc)|e }}">TensorEEG-py</a>
+        <span>Python {{ release|e }}</span>
+        <button type="button" class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+      </div>
+      <div id="nav">
+        <form class="find" action="{{ pathto('search') }}" method="get" role="search">
+          <input type="search" name="q" placeholder="Search" aria-label="Search the documentation" autocomplete="off" />
+        </form>
+        <nav aria-label="Documentation">
+          {{ toctree(collapse=False, maxdepth=1, includehidden=True, titles_only=True) }}
+        </nav>
+        <ul class="links">
+          <li><a href="{{ repository }}">GitHub</a></li>
+          <li><a href="{{ archive }}">Zenodo</a></li>
+          <li><a href="https://yiming-s.github.io/TensorEEG/">R package</a></li>
+        </ul>
+      </div>
+    </header>
+    <div class="main">
+      <main id="content" class="body" role="main">
+        {%- block body %}{% endblock %}
+      </main>
+      <footer>
+        {%- if prev or next %}
+        <nav class="steps" aria-label="Previous and next page">
+          {% if prev %}<a rel="prev" href="{{ prev.link|e }}"><span>Previous</span>{{ prev.title|striptags|e }}</a>{% endif %}
+          {% if next %}<a rel="next" class="next" href="{{ next.link|e }}"><span>Next</span>{{ next.title|striptags|e }}</a>{% endif %}
+        </nav>
+        {%- endif %}
+        <p>TensorEEG-py {{ release|e }} by <a href="https://yimings.com.cn">Yiming Shen</a>. <a href="{{ repository }}/blob/main/LICENSE">MIT license</a>. <a href="{{ repository }}/issues">Report a problem</a>.</p>
+        <p>Site adapted from <a href="https://github.com/Yiming-S/DA4BCI-Python">DA4BCI-Python</a> under the <a href="{{ pathto('DA4BCI-LICENSE.txt', 1) }}">MIT license</a>.</p>
+      </footer>
+    </div>
+  </div>
+{%- endblock %}
+{%- block footer %}{% endblock %}

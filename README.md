@@ -10,21 +10,25 @@
 
 [![Python](https://img.shields.io/badge/python-%E2%89%A53.9-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25779241.svg)](https://doi.org/10.5281/zenodo.25779241)
+[![Tests](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yiming-S/TensorEEG-py/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.10.0-orange)](pyproject.toml)
 [![R sibling](https://img.shields.io/badge/R-TensorEEG-yellow)](https://github.com/Yiming-S/TensorEEG)
+
+[Documentation](https://yiming-s.github.io/TensorEEG-py/) · [Function reference](https://yiming-s.github.io/TensorEEG-py/api.html) · [Tutorials](https://yiming-s.github.io/TensorEEG-py/audit.html) · [R package](https://yiming-s.github.io/TensorEEG/)
 
 TensorEEG-py is the Python port of the [TensorEEG R
 package](https://github.com/Yiming-S/TensorEEG). It does two things
 end-to-end:
 
 1. **Simulate** physically-consistent synthetic EEG as a 3rd-order
-   tensor :math:`\mathcal{X} \in \mathbb{R}^{T \times C \times K}` with
+   tensor $\mathcal{X} \in \mathbb{R}^{T \times C \times K}$ with
    volume-conduction geometry, structured oscillations, and
    trial-wise manifold drift.
 2. **Audit** covariance-level data augmentation for cross-session BCI
    transfer through a covariance-aware augmentation family
    (E0 / G0 / G1 / G2 / A0), a six-metric covariance fidelity audit,
-   and manifest-based replay for cross-language reproducibility.
+   and a shared manifest format for replay in R and Python.
 
 TensorEEG-py implements the covariance augmentation methods evaluated in
 Yiming Shen's [Covariance-Aware Augmentation for Cross-Session BCI: A Multi-Dataset Evaluation](https://doi.org/10.3390/sym18121952),
@@ -55,12 +59,12 @@ and synthetic matrices and adjust the index base for each language.
 
 | Module | Functions | What they do |
 |---|---|---|
-| `tensoreeg.augmentation` | `augment_cov_amplitude_matched_euclidean` (E0), `augment_cov_riemannian` (G0), `augment_cov_empirical_tangent` (G1), `augment_cov_geodesic_mixup` (G2), `augment_cov_alignment_riemannian` (A0) + short aliases `augment_e0/g0/g1/g2/a0` | Five SPD-aware ways to expand a covariance set, ranging from off-manifold Euclidean control to log-Euclidean geodesic mixup |
+| `tensoreeg.augmentation` | `augment_cov_amplitude_matched_euclidean` (E0), `augment_cov_riemannian` (G0), `augment_cov_empirical_tangent` (G1), `augment_cov_geodesic_mixup` (G2), `augment_cov_alignment_riemannian` (A0) + short aliases `augment_e0/g0/g1/g2/a0` | Four ways to generate synthetic covariance matrices and one method for aligning sessions |
 | `tensoreeg.fidelity` | `audit_covariance_fidelity` + 6 standalone metrics | Six-metric audit, raw + dimension-normalised |
 | `tensoreeg.manifest` | `read_calibration_manifest`, `replay_from_manifest` | Read the per-cell manifest CSV and reconstruct the synthetic stack byte-equivalently in Python |
 | `tensoreeg.simulation` | `sim_eeg_master`, `sim_multirun_session`, `generate_geometry_mixing`, `generate_drift_rotations`, `setup_var2_system`, `sim_source_var2`, `sim_source_task`, `sim_artifacts` | Full SimEEG generator: Fibonacci-grid hemispherical sensors, Tikhonov-Laplacian volume conduction, OU/AR(1) or fBm manifold drift, VAR(2) backgrounds, Gabor task ERP, EOG/EMG/drift artifacts, closed-loop SNR |
 | `tensoreeg.spd` | `spd_logm`, `spd_expm`, `spd_project`, `log_euclidean_distance`, `affine_invariant_distance`, `vech_log`, `unvech` | Numerical SPD primitives that all of the above are built on |
-| `tensoreeg.visualization` | `plot_topomap`, `plot_run_drift`, `plot_sim_dashboard` | Optional matplotlib helpers (install with `pip install "tensoreeg[plot]"`) |
+| `tensoreeg.visualization` | `plot_topomap`, `plot_run_drift`, `plot_sim_dashboard` | Optional matplotlib helpers (install with `python -m pip install ".[plot]"` from the repository root) |
 | `tensoreeg.data` | `load_example_anchors`, `load_example_labels`, `example_manifest_path` | Eight 6 x 6 SPD anchors + a 10-row demo manifest CSV |
 
 ---
@@ -68,16 +72,13 @@ and synthetic matrices and adjust the index base for each language.
 ## Installation
 
 ```bash
-# from PyPI (when published; not yet uploaded for 0.10.0)
-pip install tensoreeg
+# Install the archived release
+python -m pip install https://github.com/Yiming-S/TensorEEG-py/archive/refs/tags/v0.10.0.zip
 
-# from source / GitHub
-pip install git+https://github.com/Yiming-S/TensorEEG-py.git
-
-# editable / dev install (recommended while contributing)
+# For development, install an editable checkout instead
 git clone https://github.com/Yiming-S/TensorEEG-py.git
 cd TensorEEG-py
-pip install -e .[dev]
+python -m pip install -e ".[dev]"
 ```
 
 Hard runtime dependencies are NumPy >= 1.21 and SciPy >= 1.7. The
@@ -125,14 +126,14 @@ class-specific references, held-out source trials and decoding accuracy.
 ### Simulate
 
 `tensoreeg.sim_eeg_master` generates a 3rd-order tensor
-:math:`\mathcal{X} \in \mathbb{R}^{T \times C \times K}` from a
+$\mathcal{X} \in \mathbb{R}^{T \times C \times K}$ from a
 physically-constrained generative process:
 
 - **Volume-conduction physics.** Sources are placed on a Fibonacci grid
   on the unit sphere and projected through a forward mixing matrix
   regularised with Tikhonov smoothing on a normalised graph Laplacian.
 - **Manifold drift.** Trial-to-trial non-stationarity is modelled as a
-  geodesic walk on :math:`SO(n)`, with the angle path driven by an
+  geodesic walk on $SO(n)$, with the angle path driven by an
   OU/AR(1) process by default or a long-memory fBm path
   (`process="fbm"` in `generate_drift_rotations`).
 - **Closed-loop SNR.** SNR is calibrated against an effective AC-power
@@ -185,7 +186,7 @@ res["normalized"].keys()
 ```
 
 Every distance is reported dimension-normalised by
-:math:`\sqrt{p(p+1)/2}` so audits across datasets with different
+$\sqrt{p(p+1)/2}$ so audits across datasets with different
 channel counts can be compared. The six standalone metric
 functions (`cov_logeuclidean_distance`, `cov_affine_invariant_distance`,
 `cov_eigenvalue_correlation`, `cov_trace_ratio`, `cov_condition_ratio`,
@@ -236,7 +237,7 @@ installed.
 ## Testing
 
 ```bash
-pip install -e .[test]
+python -m pip install -e ".[test]"
 pytest -q
 ```
 
@@ -269,6 +270,10 @@ environment.
 
 ## Citation
 
+> Shen, Y. (2026). *TensorEEG-py* (v0.10.0) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25779242](https://doi.org/10.5281/zenodo.25779242)
+
+[All versions on Zenodo](https://doi.org/10.5281/zenodo.25779241) · [GitHub release](https://github.com/Yiming-S/TensorEEG-py/releases/tag/v0.10.0)
+
 If you use TensorEEG-py in published work, please cite the
 [article](https://doi.org/10.3390/sym18121952) and the software version you used.
 
@@ -286,11 +291,13 @@ If you use TensorEEG-py in published work, please cite the
 }
 
 @software{ShenTensorEEGpy2026,
-  author  = {Shen, Yiming},
-  title   = {{TensorEEG-py}},
-  version = {0.10.0},
-  year    = {2026},
-  url     = {https://github.com/Yiming-S/TensorEEG-py}
+  author    = {Shen, Yiming},
+  title     = {{TensorEEG-py}},
+  version   = {0.10.0},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25779242},
+  url       = {https://doi.org/10.5281/zenodo.25779242}
 }
 ```
 
